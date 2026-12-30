@@ -1,0 +1,42 @@
+name: Bug 报告
+description: 报告一个可以复现的问题
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 发生了什么？你期望发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 按 Alt + 空格
+        2. 输入 …
+        3. 出现 …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 聚焦搜索版本
+      placeholder: 例如 v1.0.0（见 Releases 或设置页）
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 版本
+      placeholder: 例如 Windows 11 23H2 / Windows 10 22H2
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 日志片段（可选但强烈推荐）
+      description: 材质、索引、热键相关问题，请附 %APPDATA%\FocusSearch\focussearch.log 中对应时间段的内容。
+      render: text

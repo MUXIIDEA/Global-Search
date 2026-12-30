@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="560" viewBox="0 0 1280 560" role="img" aria-label="聚焦搜索 FocusSearch">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#070b1d"/>
+      <stop offset="0.55" stop-color="#101a3f"/>
+      <stop offset="1" stop-color="#1d1150"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.20"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.04"/>
+    </linearGradient>
+    <linearGradient id="edge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="0.35" stop-color="#7dd3fc" stop-opacity="0.35"/>
+      <stop offset="0.7" stop-color="#c084fc" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="title" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#dbeafe"/>
+      <stop offset="1" stop-color="#c4b5fd"/>
+    </linearGradient>
+    <filter id="blur70" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="70"/>
+    </filter>
+    <filter id="shadow" x="-30%" y="-60%" width="160%" height="220%">
+      <feDropShadow dx="0" dy="24" stdDeviation="28" flood-color="#000000" flood-opacity="0.45"/>
+    </filter>
+    <pattern id="dots" width="34" height="34" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="#ffffff" opacity="0.07"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="560" fill="url(#bg)"/>
+  <rect width="1280" height="560" fill="url(#dots)"/>
+  <circle cx="240" cy="110" r="190" fill="#0ea5e9" opacity="0.50" filter="url(#blur70)"/>
+  <circle cx="1060" cy="90" r="210" fill="#8b5cf6" opacity="0.48" filter="url(#blur70)"/>
+  <circle cx="880" cy="500" r="200" fill="#ec4899" opacity="0.30" filter="url(#blur70)"/>
+  <circle cx="330" cy="520" r="180" fill="#22d3ee" opacity="0.28" filter="url(#blur70)"/>
+
+  <text x="640" y="128" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="26" font-weight="600" letter-spacing="14" fill="#93c5fd">FOCUSSEARCH</text>
+  <text x="640" y="216" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="88" font-weight="700" letter-spacing="10" fill="url(#title)">聚焦搜索</text>
+  <text x="640" y="262" text-anchor="middle" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="25" fill="#cbd5e1">按下组合键，告诉电脑你想要什么</text>
+
+  <g filter="url(#shadow)">
+    <rect x="290" y="306" width="700" height="92" rx="46" fill="url(#glass)" stroke="url(#edge)" stroke-width="1.6"/>
+    <rect x="298" y="312" width="684" height="38" rx="19" fill="#ffffff" opacity="0.10"/>
+  </g>
+  <circle cx="356" cy="347" r="15" fill="none" stroke="#e2e8f0" stroke-width="4.5"/>
+  <line x1="367" y1="358" x2="380" y2="371" stroke="#e2e8f0" stroke-width="4.5" stroke-linecap="round"/>
+  <text x="402" y="362" font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="27" fill="#e2e8f0" opacity="0.85">搜索应用、文件、设置、剪贴板…</text>
+
+  <g font-family="'Segoe UI', sans-serif" font-size="20" font-weight="600" fill="#f1f5f9" text-anchor="middle">
+    <rect x="838" y="330" width="58" height="42" rx="10" fill="#ffffff" opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="867" y="358">Alt</text>
+    <text x="908" y="358" opacity="0.7">+</text>
+    <rect x="922" y="330" width="52" height="42" rx="10" fill="#ffffff" opacity="0.14" stroke="#ffffff" stroke-opacity="0.35"/>
+    <text x="948" y="358">␣</text>
+  </g>
+
+  <g font-family="'Segoe UI', 'Microsoft YaHei', sans-serif" font-size="21" fill="#a5b4fc" text-anchor="middle">
+    <text x="640" y="472">液态玻璃材质&#160;&#160;·&#160;&#160;USN 极速索引&#160;&#160;·&#160;&#160;拼音检索&#160;&#160;·&#160;&#160;WPF / .NET 8</text>
+  </g>
+</svg>
