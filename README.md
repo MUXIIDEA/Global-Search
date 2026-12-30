@@ -5,7 +5,7 @@
 
 技术路线：WPF / .NET 8（报告推荐的两条路线之一；本机没有 Rust 与 MSVC，Tauri 2 无法落地，故未采用）。
 
-许可证：[MIT](LICENSE) · 安装包下载：[Releases](../../releases)
+许可证：[MIT](LICENSE) · 安装包下载：[Releases](https://github.com/MUXIIDEA/Global-Search/releases)
 
 ## 运行
 
@@ -26,7 +26,7 @@ set FOCUSSEARCH_SELFTEST_ROOT=C:\      :: 可选：改用真实卷验证 USN 索
 
 ## 安装包
 
-编译好的安装包见 [Releases](../../releases)，自带 .NET 8 运行时，直接安装即可。
+编译好的安装包见 [Releases](https://github.com/MUXIIDEA/Global-Search/releases)，自带 .NET 8 运行时，直接安装即可。
 想自己构建：
 
 1. `dotnet publish -c Release -r win-x64 --self-contained true` 产出 `dist\app\`（约 148MB，245 个文件，`FocusSearch.exe` 是入口）；
