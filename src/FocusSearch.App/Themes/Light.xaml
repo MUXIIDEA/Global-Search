@@ -1,0 +1,27 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 语义色表（第五章第三节建议初值，浅色） -->
+  <Color x:Key="FsTextPrimaryColor">#FF1F2328</Color>
+  <Color x:Key="FsTextSecondaryColor">#FF5A6570</Color>
+  <Color x:Key="FsAccentColor">#FF0A84FF</Color>
+  <Color x:Key="FsWindowSolidColor">#FFF5F6F8</Color>
+  <Color x:Key="FsSelectedRowColor">#260A84FF</Color>
+  <Color x:Key="FsSeparatorColor">#14000000</Color>
+  <Color x:Key="FsHoverRowColor">#0F000000</Color>
+  <!-- 材质生效时的色罩：只压一层很淡的亮色，保留背后的实时模糊 -->
+  <Color x:Key="FsWindowTintColor">#40F5F6F8</Color>
+  <!-- 液态玻璃生效时的色罩：背后的模糊是自己抓的，比 DWM 弱，色罩要厚一点保可读 -->
+  <Color x:Key="FsWindowGlassTintColor">#B3F5F6F8</Color>
+
+  <SolidColorBrush x:Key="FsTextPrimaryBrush" Color="{StaticResource FsTextPrimaryColor}" />
+  <SolidColorBrush x:Key="FsTextSecondaryBrush" Color="{StaticResource FsTextSecondaryColor}" />
+  <SolidColorBrush x:Key="FsAccentBrush" Color="{StaticResource FsAccentColor}" />
+  <SolidColorBrush x:Key="FsWindowSolidBrush" Color="{StaticResource FsWindowSolidColor}" />
+  <SolidColorBrush x:Key="FsSelectedRowBrush" Color="{StaticResource FsSelectedRowColor}" />
+  <SolidColorBrush x:Key="FsSeparatorBrush" Color="{StaticResource FsSeparatorColor}" />
+  <SolidColorBrush x:Key="FsHoverRowBrush" Color="{StaticResource FsHoverRowColor}" />
+  <SolidColorBrush x:Key="FsWindowTintBrush" Color="{StaticResource FsWindowTintColor}" />
+  <SolidColorBrush x:Key="FsWindowGlassTintBrush" Color="{StaticResource FsWindowGlassTintColor}" />
+
+</ResourceDictionary>

@@ -1,0 +1,226 @@
+<Window x:Class="FocusSearch.App.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="聚焦搜索 · 设置"
+        Width="640" Height="520"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource FsWindowSolidBrush}"
+        FontFamily="{StaticResource FsFontFamily}"
+        Foreground="{DynamicResource FsTextPrimaryBrush}">
+
+  <Grid Margin="16">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+
+    <TabControl x:Name="Tabs" Grid.Row="0" Background="Transparent" BorderThickness="0">
+
+      <!-- —— 通用 —— -->
+      <TabItem Header="通用">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
+          <StackPanel Margin="8">
+            <TextBlock Text="全局热键" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ComboBox x:Name="HotkeyPreset" SelectionChanged="HotkeyPreset_SelectionChanged" Width="260"
+                      HorizontalAlignment="Left">
+              <ComboBoxItem Content="Alt + 空格（默认）" Tag="alt-space" />
+              <ComboBoxItem Content="Ctrl + Alt + 空格" Tag="ctrl-alt-space" />
+              <ComboBoxItem Content="Alt + Shift + 空格" Tag="alt-shift-space" />
+              <ComboBoxItem Content="Ctrl + Shift + 空格" Tag="ctrl-shift-space" />
+              <ComboBoxItem Content="Ctrl + 空格" Tag="ctrl-space" />
+            </ComboBox>
+            <TextBlock x:Name="HotkeyStatus" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+
+            <Separator Margin="0,16,0,12" />
+
+            <CheckBox x:Name="AutoStartBox" Content="开机自动启动" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+
+            <TextBlock Text="主题" FontWeight="SemiBold" Margin="0,8,0,6" />
+            <ComboBox x:Name="ThemeBox" SelectionChanged="SettingChanged" Width="260"
+                      HorizontalAlignment="Left">
+              <ComboBoxItem Content="跟随系统" Tag="system" />
+              <ComboBoxItem Content="浅色" Tag="light" />
+              <ComboBoxItem Content="深色" Tag="dark" />
+            </ComboBox>
+
+            <CheckBox x:Name="ReduceMotionBox" Content="减少动态效果（全部改为无动画切换）"
+                      Margin="0,12,0,8" Checked="SettingChanged" Unchecked="SettingChanged" />
+
+            <CheckBox x:Name="LiquidGlassBox" Content="液态玻璃（边缘折射背后的画面，带色散与轮廓高光）"
+                      Margin="0,0,0,4" Checked="SettingChanged" Unchecked="SettingChanged" />
+            <TextBlock Text="开启后，窗口可见期间会被排除出抓屏：截图、录屏、屏幕共享都拍不到它。"
+                       TextWrapping="Wrap" Margin="24,0,0,8"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+
+            <Separator Margin="0,16,0,12" />
+
+            <StackPanel Orientation="Horizontal">
+              <Button Content="清空搜索历史" Padding="12,6" Click="ClearHistory_Click" />
+              <TextBlock x:Name="HistoryCount" Margin="12,0,0,0" VerticalAlignment="Center"
+                         Foreground="{DynamicResource FsTextSecondaryBrush}" />
+            </StackPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- —— 结果来源 —— -->
+      <TabItem Header="结果来源">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,8">
+            <TextBlock Text="关闭某类来源后，该类结果不再参与检索与排序。" TextWrapping="Wrap"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" Margin="0,0,0,12" />
+            <CheckBox x:Name="EnableAppsBox" Content="应用" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+            <CheckBox x:Name="EnableFilesBox" Content="文件与文件夹" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+            <CheckBox x:Name="EnableSettingsBox" Content="系统设置" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+            <CheckBox x:Name="EnableCalculationBox" Content="计算、单位与货币换算" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+            <CheckBox x:Name="EnableActionsBox" Content="动作" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+            <CheckBox x:Name="EnableWebBox" Content="网页搜索兜底" Margin="0,0,0,8"
+                      Checked="SettingChanged" Unchecked="SettingChanged" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- —— 索引 —— -->
+      <TabItem Header="索引">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,8">
+            <TextBlock x:Name="IndexStatus" TextWrapping="Wrap" Margin="0,0,0,12" />
+
+            <TextBlock Text="索引范围（每行一个目录；留空表示全部本地固定盘）"
+                       FontWeight="SemiBold" Margin="0,0,0,6" />
+            <TextBox x:Name="IndexRootsBox" AcceptsReturn="True" Height="80"
+                     VerticalScrollBarVisibility="Auto" LostFocus="SettingChanged" />
+
+            <TextBlock Text="排除目录（每行一个）" FontWeight="SemiBold" Margin="0,12,0,6" />
+            <TextBox x:Name="ExcludedBox" AcceptsReturn="True" Height="100"
+                     VerticalScrollBarVisibility="Auto" LostFocus="SettingChanged" />
+
+            <Button Content="重建索引" Padding="12,6" Margin="0,12,0,0"
+                    HorizontalAlignment="Left" Click="RebuildIndex_Click" />
+
+            <TextBlock Text="说明：完整索引需要管理员权限读取 NTFS USN 日志；"
+                       TextWrapping="Wrap" Margin="0,12,0,0"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+            <TextBlock Text="未提权时自动降级为目录扫描，覆盖当前用户可读的目录。"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- —— 剪贴板 —— -->
+      <TabItem Header="剪贴板">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,8">
+            <CheckBox x:Name="ClipboardEnabledBox" Content="开启剪贴板历史（默认关闭）"
+                      Margin="0,0,0,12" Checked="SettingChanged" Unchecked="SettingChanged" />
+
+            <TextBlock Text="保留时长" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ComboBox x:Name="RetentionBox" SelectionChanged="SettingChanged" Width="200"
+                      HorizontalAlignment="Left">
+              <ComboBoxItem Content="30 分钟" Tag="m30" />
+              <ComboBoxItem Content="8 小时" Tag="h8" />
+              <ComboBoxItem Content="7 天" Tag="d7" />
+            </ComboBox>
+
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+              <Button Content="一键清空" Padding="12,6" Click="ClearClipboard_Click" />
+              <TextBlock x:Name="ClipboardCount" Margin="12,0,0,0" VerticalAlignment="Center"
+                         Foreground="{DynamicResource FsTextSecondaryBrush}" />
+            </StackPanel>
+
+            <TextBlock Text="密码管理器（1Password、KeePass、Bitwarden 等）复制的内容不会被记录。"
+                       TextWrapping="Wrap" Margin="0,16,0,0"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- —— 动作 —— -->
+      <TabItem Header="动作">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,8">
+            <TextBlock Text="脚本动作" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ListBox x:Name="ScriptList" Height="140" DisplayMemberPath="Name" />
+
+            <Grid Margin="0,8,0,0">
+              <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+              </Grid.ColumnDefinitions>
+              <StackPanel Grid.Column="0" Margin="0,0,6,0">
+                <TextBlock Text="名称" />
+                <TextBox x:Name="ScriptName" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="6,0,0,0">
+                <TextBlock Text="命令（可执行文件或脚本路径）" />
+                <TextBox x:Name="ScriptCommand" />
+              </StackPanel>
+            </Grid>
+
+            <TextBlock Text="参数（可用 {query} 占位当前输入）" Margin="0,8,0,0" />
+            <TextBox x:Name="ScriptArgs" />
+
+            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+              <CheckBox x:Name="ScriptHighRisk" Content="高风险（执行前确认）" VerticalAlignment="Center" />
+              <Button Content="添加" Padding="12,4" Margin="12,0,0,0" Click="AddScript_Click" />
+              <Button Content="删除选中" Padding="12,4" Margin="8,0,0,0" Click="RemoveScript_Click" />
+            </StackPanel>
+
+            <Separator Margin="0,16,0,12" />
+            <TextBlock Text="快捷短语（输入短语直接执行）" FontWeight="SemiBold" Margin="0,0,0,6" />
+            <ListBox x:Name="PhraseList" Height="120">
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <TextBlock>
+                    <Run Text="{Binding Key}" FontWeight="SemiBold" />
+                    <Run Text="  →  " />
+                    <Run Text="{Binding Value}" />
+                  </TextBlock>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <!-- —— 关于 —— -->
+      <TabItem Header="关于">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="16,8">
+            <TextBlock Text="聚焦搜索（Windows 版）" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock Text="按需求报告《Windows 版「聚焦搜索」1:1 复刻项目需求报告 v0.1》实现。"
+                       TextWrapping="Wrap" Margin="0,8,0,0"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+
+            <TextBlock Text="已知限制" FontWeight="SemiBold" Margin="0,16,0,6" />
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
+                       Text="· 材质：Windows 上使用桌面亚克力，没有 Liquid Glass 的折射高光；关闭透明效果或远程桌面时自动降级为纯色。" />
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
+                       Text="· 圆角：使用系统圆角（约 8dp），未做 26px 自绘连续圆角——自绘需要分层窗口，会失去系统圆角与阴影。" />
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
+                       Text="· 索引：完整 USN 日志索引需要管理员权限；未提权时降级为目录扫描。" />
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
+                       Text="· 热键：前台是管理员窗口时热键可能失效，需要代码签名并声明 uiAccess 才能绕过。" />
+            <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
+                       Text="· 货币换算依赖在线汇率，离线时明确提示不可用。" />
+
+            <TextBlock x:Name="CurrencyStatus" TextWrapping="Wrap" Margin="0,12,0,0"
+                       Foreground="{DynamicResource FsTextSecondaryBrush}" />
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+
+    <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+      <Button Content="关闭" Padding="16,6" Click="Close_Click" />
+    </StackPanel>
+  </Grid>
+</Window>

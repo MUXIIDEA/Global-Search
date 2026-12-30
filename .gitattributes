@@ -1,0 +1,6 @@
+# Inno Setup 脚本与中文语言包必须保留 UTF-8 BOM 与原始换行，禁止 Git 转换
+installer/*.iss -text
+installer/languages/*.isl -text
+
+# 其余文本文件按仓库统一换行
+* text=auto

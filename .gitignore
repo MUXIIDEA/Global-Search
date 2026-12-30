@@ -1,0 +1,29 @@
+# 构建产物
+bin/
+obj/
+dist/
+.vs/
+*.user
+*.suo
+*.aps
+
+# 本机工具链与 NuGet 缓存
+.nuget-packages/
+.nuget-probe/
+.tools/
+.glass-probe/
+
+# 自测与验证临时产物
+.selftest*/
+.verify-out/
+.install-verify/
+.install-verify.log
+.uninstall-verify.log
+.settings-backup.json
+
+# 从需求文档提取的临时文本
+_req.txt
+
+# 系统文件
+.DS_Store
+Thumbs.db

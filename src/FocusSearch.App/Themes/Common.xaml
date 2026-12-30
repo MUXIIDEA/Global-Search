@@ -1,0 +1,98 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+  <!-- 字体（第五章第四节）：Segoe UI Variable，中文回落微软雅黑 -->
+  <FontFamily x:Key="FsFontFamily">Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft YaHei</FontFamily>
+  <FontFamily x:Key="FsMonoFontFamily">Consolas, Cascadia Mono, Microsoft YaHei UI</FontFamily>
+
+  <!-- 线性图标（自绘，线宽与圆角接近 SF Symbols） -->
+  <StreamGeometry x:Key="IconSearch">M 10.5 3 A 7.5 7.5 0 1 0 10.5 18 A 7.5 7.5 0 1 0 10.5 3 Z M 15.8 15.8 L 21 21</StreamGeometry>
+  <StreamGeometry x:Key="IconApp">M 4 4 H 20 V 20 H 4 Z M 4 8 H 20</StreamGeometry>
+  <StreamGeometry x:Key="IconFile">M 6 3 H 14 L 19 8 V 21 H 6 Z M 14 3 V 8 H 19</StreamGeometry>
+  <StreamGeometry x:Key="IconFolder">M 3 6 H 9 L 11 8 H 21 V 20 H 3 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconSetting">M 12 8.5 A 3.5 3.5 0 1 0 12 15.5 A 3.5 3.5 0 1 0 12 8.5 Z M 12 2.5 V 5 M 12 19 V 21.5 M 2.5 12 H 5 M 19 12 H 21.5 M 5.3 5.3 L 7 7 M 17 17 L 18.7 18.7 M 5.3 18.7 L 7 17 M 17 7 L 18.7 5.3</StreamGeometry>
+  <StreamGeometry x:Key="IconCalc">M 5 3 H 19 V 21 H 5 Z M 8 7 H 16 M 8 11 H 10 M 14 11 H 16 M 8 15 H 10 M 14 15 H 16</StreamGeometry>
+  <StreamGeometry x:Key="IconClipboard">M 8 4 H 16 V 6 H 19 V 21 H 5 V 6 H 8 Z M 9 11 H 15 M 9 15 H 15</StreamGeometry>
+  <StreamGeometry x:Key="IconAction">M 13 2 L 5 13 H 11 L 10 22 L 19 10 H 13 Z</StreamGeometry>
+  <StreamGeometry x:Key="IconWeb">M 12 3 A 9 9 0 1 0 12 21 A 9 9 0 1 0 12 3 Z M 3 12 H 21 M 12 3 C 9 6 9 18 12 21 M 12 3 C 15 6 15 18 12 21</StreamGeometry>
+  <StreamGeometry x:Key="IconImage">M 4 5 H 20 V 19 H 4 Z M 4 16 L 9 11 L 13 15 L 16 12 L 20 16</StreamGeometry>
+  <StreamGeometry x:Key="IconLink">M 10 14 A 4 4 0 0 0 15.6 14 L 18 11.6 A 4 4 0 0 0 12.4 6 L 11 7.4 M 14 10 A 4 4 0 0 0 8.4 10 L 6 12.4 A 4 4 0 0 0 11.6 18 L 13 16.6</StreamGeometry>
+
+  <!-- 搜索框输入：22pt -->
+  <Style x:Key="SearchTextBoxStyle" TargetType="TextBox">
+    <Setter Property="FontFamily" Value="{StaticResource FsFontFamily}" />
+    <Setter Property="FontSize" Value="22" />
+    <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+    <Setter Property="CaretBrush" Value="{DynamicResource FsAccentBrush}" />
+    <Setter Property="SelectionBrush" Value="{DynamicResource FsAccentBrush}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Padding" Value="0" />
+  </Style>
+
+  <!-- 结果主标题：14pt 中等字重 -->
+  <Style x:Key="ResultTitleStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource FsFontFamily}" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- 结果副标题：12pt 次要色 -->
+  <Style x:Key="ResultSubtitleStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource FsFontFamily}" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource FsTextSecondaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- 路径与计数：Consolas 11pt -->
+  <Style x:Key="MonoTextStyle" TargetType="TextBlock">
+    <Setter Property="FontFamily" Value="{StaticResource FsMonoFontFamily}" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Foreground" Value="{DynamicResource FsTextSecondaryBrush}" />
+    <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+  </Style>
+
+  <!-- 浏览模式圆形按钮：直径 28，间距 8 -->
+  <Style x:Key="BrowseModeButtonStyle" TargetType="Button">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="Margin" Value="8,0,0,0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" CornerRadius="14" Background="{TemplateBinding Background}">
+            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <!-- 线性图标画笔样式 -->
+  <Style x:Key="LineIconStyle" TargetType="Path">
+    <Setter Property="Stroke" Value="{DynamicResource FsTextSecondaryBrush}" />
+    <Setter Property="StrokeThickness" Value="1.6" />
+    <Setter Property="StrokeStartLineCap" Value="Round" />
+    <Setter Property="StrokeEndLineCap" Value="Round" />
+    <Setter Property="StrokeLineJoin" Value="Round" />
+    <Setter Property="Fill" Value="Transparent" />
+    <Setter Property="Width" Value="18" />
+    <Setter Property="Height" Value="18" />
+    <Setter Property="Stretch" Value="Uniform" />
+  </Style>
+
+</ResourceDictionary>
