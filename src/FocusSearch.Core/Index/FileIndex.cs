@@ -52,8 +52,22 @@ public sealed class FileIndex : IDisposable
     private int _count;
 
     private readonly Dictionary<EntryKey, int> _keyToIndex = new();
-    private readonly ConcurrentDictionary<int, string> _dirPathCache = new();
     private readonly ConcurrentDictionary<string, string> _pinyinCache = new();
+
+    /// <summary>
+    /// 索引数据的读写闸门。检索（读）与增量更新 / 重建（写）必须互斥：
+    /// <see cref="_keyToIndex"/> 是普通 Dictionary，早先检索线程与 20 秒一次的增量线程
+    /// 会同时读写它，轻则本次文件结果被吞掉，重则字典结构损坏、进程崩溃。
+    /// 读锁可并发，打字时连发多次检索不会被串行化。
+    /// </summary>
+    private readonly ReaderWriterLockSlim _dataLock = new(LockRecursionPolicy.NoRecursion);
+
+    /// <summary>
+    /// 已被删除的目录 FRN。USN 增量日志对"删目录"只给目录本身一条记录，子项要等全量重建才消失；
+    /// 这里记下删过的目录，路径还原时据此判定"父目录已经没了"的幽灵条目。
+    /// </summary>
+    private readonly HashSet<ulong> _deletedDirs = new();
+    private const int MaxDeletedDirs = 4096;
 
     private readonly List<string> _volumeRoots = new();
     private readonly List<UsnJournalReader> _readers = new();
@@ -63,6 +77,7 @@ public sealed class FileIndex : IDisposable
     private readonly object _buildGate = new();
     private CancellationTokenSource? _cts;
     private Task? _buildTask;
+    private CancellationTokenSource? _watcherCts;
 
     public IndexStatistics Statistics { get; } = new();
 
@@ -91,29 +106,37 @@ public sealed class FileIndex : IDisposable
 
         lock (_buildGate)
         {
-            _count = 0;
-            _keyToIndex.Clear();
-            _dirPathCache.Clear();
-            _pinyinCache.Clear();
-            _frn = new ulong[1024];
-            _parentFrn = new ulong[1024];
-            _names = new string[1024];
-            _flags = new byte[1024];
-            _volumes = new int[1024];
-
-            foreach (var reader in _readers)
+            _dataLock.EnterWriteLock();
+            try
             {
-                try { reader.Dispose(); } catch { /* 忽略 */ }
-            }
-            _readers.Clear();
-            _lastUsn.Clear();
-            _journalIds.Clear();
-            _volumeRoots.Clear();
+                _count = 0;
+                _keyToIndex.Clear();
+                _deletedDirs.Clear();
+                _pinyinCache.Clear();
+                _frn = new ulong[1024];
+                _parentFrn = new ulong[1024];
+                _names = new string[1024];
+                _flags = new byte[1024];
+                _volumes = new int[1024];
 
-            Statistics.FileCount = 0;
-            Statistics.DirectoryCount = 0;
-            Statistics.MemoryEstimateBytes = 0;
-            Statistics.State = IndexState.NotStarted;
+                foreach (var reader in _readers)
+                {
+                    try { reader.Dispose(); } catch { /* 忽略 */ }
+                }
+                _readers.Clear();
+                _lastUsn.Clear();
+                _journalIds.Clear();
+                _volumeRoots.Clear();
+
+                Statistics.FileCount = 0;
+                Statistics.DirectoryCount = 0;
+                Statistics.MemoryEstimateBytes = 0;
+                Statistics.State = IndexState.NotStarted;
+            }
+            finally
+            {
+                _dataLock.ExitWriteLock();
+            }
         }
     }
 
@@ -328,49 +351,81 @@ public sealed class FileIndex : IDisposable
         foreach (var ex in ExcludedDirectories)
         {
             if (string.IsNullOrWhiteSpace(ex)) continue;
-            if (path.StartsWith(ex, StringComparison.OrdinalIgnoreCase)) return true;
+
+            // 必须按目录边界比较：排除 C:\Temp 不该把 C:\Temporary 一起排掉
+            var trimmed = ex.TrimEnd('\\');
+            if (trimmed.Length == 0) continue;
+            if (path.Equals(trimmed, StringComparison.OrdinalIgnoreCase)) return true;
+            if (path.StartsWith(trimmed + "\\", StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
     }
 
     private void AddOrUpdate(int volume, ulong frn, ulong parentFrn, string name, bool isDirectory)
     {
-        var key = new EntryKey(volume, frn);
         var flags = (byte)(FlagAlive | (isDirectory ? FlagDirectory : 0));
         // 中文标记在入库时算一次，避免每次查询都扫一遍名称
         if (PinyinUtil.ContainsChinese(name)) flags |= FlagHasChinese;
 
-        if (_keyToIndex.TryGetValue(key, out var existing))
+        _dataLock.EnterWriteLock();
+        try
         {
-            _names[existing] = name;
-            _parentFrn[existing] = parentFrn;
-            _flags[existing] = flags;
-            _dirPathCache.TryRemove(existing, out _);
-            return;
-        }
+            var key = new EntryKey(volume, frn);
 
-        if (_count == _frn.Length)
+            // 目录被重新创建（或改名后以新名字回来）时，把它从"已删除目录"里摘掉，
+            // 否则同号 FRN 被复用时子项会被误判成幽灵条目
+            if (isDirectory && _deletedDirs.Count > 0) _deletedDirs.Remove(frn);
+
+            if (_keyToIndex.TryGetValue(key, out var existing))
+            {
+                _names[existing] = name;
+                _parentFrn[existing] = parentFrn;
+                _flags[existing] = flags;
+                return;
+            }
+
+            if (_count == _frn.Length)
+            {
+                Grow();
+            }
+
+            var index = _count++;
+            _frn[index] = frn;
+            _parentFrn[index] = parentFrn;
+            _names[index] = name;
+            _flags[index] = flags;
+            _volumes[index] = volume;
+            _keyToIndex[key] = index;
+        }
+        finally
         {
-            Grow();
+            _dataLock.ExitWriteLock();
         }
-
-        var index = _count++;
-        _frn[index] = frn;
-        _parentFrn[index] = parentFrn;
-        _names[index] = name;
-        _flags[index] = flags;
-        _volumes[index] = volume;
-        _keyToIndex[key] = index;
     }
 
     private void Remove(int volume, ulong frn)
     {
-        var key = new EntryKey(volume, frn);
-        if (_keyToIndex.Remove(key, out var index))
+        _dataLock.EnterWriteLock();
+        try
         {
-            _flags[index] = 0;
-            _dirPathCache.TryRemove(index, out _);
+            var key = new EntryKey(volume, frn);
+            if (_keyToIndex.Remove(key, out var index))
+            {
+                // 目录删除不会连带删掉子项记录，记下这个 FRN，路径还原时据此剔除幽灵条目
+                if ((_flags[index] & FlagDirectory) != 0) RememberDeletedDir(frn);
+                _flags[index] = 0;
+            }
         }
+        finally
+        {
+            _dataLock.ExitWriteLock();
+        }
+    }
+
+    private void RememberDeletedDir(ulong frn)
+    {
+        if (_deletedDirs.Count >= MaxDeletedDirs) _deletedDirs.Clear();
+        _deletedDirs.Add(frn);
     }
 
     private void Grow()
@@ -388,14 +443,23 @@ public sealed class FileIndex : IDisposable
     /// <summary>启动增量监听（仅 USN 模式有效）。</summary>
     public void StartIncrementalWatcher()
     {
+        if (_watcherCts is not null) return;
+
+        var cts = new CancellationTokenSource();
+        _watcherCts = cts;
+
         _ = Task.Run(async () =>
         {
-            while (true)
+            while (!cts.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromSeconds(20)).ConfigureAwait(false);
-                    ApplyIncremental(CancellationToken.None);
+                    await Task.Delay(TimeSpan.FromSeconds(20), cts.Token).ConfigureAwait(false);
+                    ApplyIncremental(cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
                 }
                 catch (Exception)
                 {
@@ -407,11 +471,28 @@ public sealed class FileIndex : IDisposable
 
     private void ApplyIncremental(CancellationToken ct)
     {
-        for (var v = 0; v < _readers.Count; v++)
+        // 先把当前卷快照出来：Reset 会清空这几个列表，直接边遍历边用会越界
+        UsnJournalReader[] readers;
+        long[] lastUsn;
+        ulong[] journalIds;
+
+        _dataLock.EnterReadLock();
+        try
         {
-            var reader = _readers[v];
-            var startUsn = _lastUsn[v];
-            var journalId = _journalIds[v];
+            readers = _readers.ToArray();
+            lastUsn = _lastUsn.ToArray();
+            journalIds = _journalIds.ToArray();
+        }
+        finally
+        {
+            _dataLock.ExitReadLock();
+        }
+
+        for (var v = 0; v < readers.Length; v++)
+        {
+            var reader = readers[v];
+            var startUsn = lastUsn[v];
+            var journalId = journalIds[v];
 
             var ok = reader.ReadDelta(startUsn, journalId, record =>
             {
@@ -437,7 +518,15 @@ public sealed class FileIndex : IDisposable
                 continue;
             }
 
-            _lastUsn[v] = nextUsn;
+            _dataLock.EnterWriteLock();
+            try
+            {
+                if (v < _lastUsn.Count) _lastUsn[v] = nextUsn;
+            }
+            finally
+            {
+                _dataLock.ExitWriteLock();
+            }
         }
 
         Statistics.LastIncremental = DateTime.Now;
@@ -453,6 +542,19 @@ public sealed class FileIndex : IDisposable
     {
         if (string.IsNullOrWhiteSpace(keyword)) return new List<IndexHit>();
 
+        _dataLock.EnterReadLock();
+        try
+        {
+            return SearchCore(keyword, typeFilter, locationFilter, limit);
+        }
+        finally
+        {
+            _dataLock.ExitReadLock();
+        }
+    }
+
+    private List<IndexHit> SearchCore(string keyword, string? typeFilter, string? locationFilter, int limit)
+    {
         var lower = keyword.ToLowerInvariant();
         var needPinyin = ContainsAsciiOnly(lower);
 
@@ -557,23 +659,28 @@ public sealed class FileIndex : IDisposable
         return true;
     }
 
-    /// <summary>按父目录链还原完整路径。</summary>
+    /// <summary>
+    /// 按父目录链还原完整路径。
+    /// 早先按 index 缓存过目录路径，但目录改名时只会失效它自己，子目录的缓存仍指向旧位置，
+    /// 结果是"结果存在、路径不存在"。父链本身很短（一般十级以内），去掉缓存直接回溯更可靠。
+    /// </summary>
     private string? ResolvePath(int index)
     {
-        var isDir = (_flags[index] & FlagDirectory) != 0;
         var name = _names[index];
-
-        if (isDir && _dirPathCache.TryGetValue(index, out var cached))
-        {
-            return cached;
-        }
 
         var parentIndex = FindIndex(_volumes[index], _parentFrn[index]);
         string dirPath;
 
         if (parentIndex < 0)
         {
-            // 父目录不在索引里：挂到卷根
+            var parentFrn = _parentFrn[index];
+
+            // 父目录既不在索引里、又被增量更新标记过删除：这是删目录时留下的子项记录，
+            // 路径无从还原，直接丢弃——否则会被拼成 C:\文件名 这种错误路径。
+            // 父 FRN 为 0 的是扫描根的直接子项，父 FRN 为卷根 FRN 的是卷根的直接子项，
+            // 两者的真实路径就是卷根，照旧回落。
+            if (parentFrn != 0 && _deletedDirs.Contains(parentFrn)) return null;
+
             dirPath = _volumeRoots[_volumes[index]];
         }
         else
@@ -583,15 +690,7 @@ public sealed class FileIndex : IDisposable
             dirPath = parentPath;
         }
 
-        var full = dirPath.EndsWith('\\') ? dirPath + name : dirPath + "\\" + name;
-
-        if (isDir)
-        {
-            if (_dirPathCache.Count > 200_000) _dirPathCache.Clear();
-            _dirPathCache[index] = full;
-        }
-
-        return full;
+        return dirPath.EndsWith('\\') ? dirPath + name : dirPath + "\\" + name;
     }
 
     private int FindIndex(int volume, ulong frn)
@@ -626,6 +725,11 @@ public sealed class FileIndex : IDisposable
 
         try { _cts?.Cancel(); } catch (ObjectDisposedException) { /* 忽略 */ }
         try { _cts?.Dispose(); } catch (ObjectDisposedException) { /* 忽略 */ }
+
+        // 增量监听线程也要停：早先它是 while(true)，进程退出、重建索引后仍在每 20 秒跑一次
+        try { _watcherCts?.Cancel(); } catch (ObjectDisposedException) { /* 忽略 */ }
+        try { _watcherCts?.Dispose(); } catch (ObjectDisposedException) { /* 忽略 */ }
+        _watcherCts = null;
 
         foreach (var reader in _readers)
         {

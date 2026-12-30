@@ -81,36 +81,14 @@ public sealed class QueryParser
         return QueryIntent.Keyword;
     }
 
-    /// <summary>粗判是否为算式：含运算符且含数字，避免把 "3dmark" 误判。</summary>
+    /// <summary>
+    /// 是否为算式。判据是「确实能求值」而不是「看起来像」：
+    /// 只看字符的话，2024-12-31、1080p-60 这类关键词都会被判成算式，
+    /// 而算式意图会关掉应用/文件/设置与网页兜底，一旦求值失败整页就没有结果。
+    /// </summary>
     public static bool LooksLikeMath(string text)
     {
-        var hasDigit = false;
-        var hasOperator = false;
-        var parenDepth = 0;
-
-        foreach (var c in text)
-        {
-            if (char.IsDigit(c)) hasDigit = true;
-            else if (c is '+' or '-' or '*' or '/' or '^' or '%' or '×' or '÷' or '√') hasOperator = true;
-            else if (c == '(') parenDepth++;
-            else if (c == ')') parenDepth--;
-            else if (char.IsLetter(c) && !IsMathFunctionPrefix(text, c)) return false;
-            else if (c is ' ' or '.' or ',') { }
-            else return false;
-        }
-
-        if (!hasDigit || !hasOperator) return false;
-        return parenDepth >= 0;
-    }
-
-    private static bool IsMathFunctionPrefix(string text, char c)
-    {
-        // 允许 sqrt / sin / cos / log 等函数名
-        var lower = text.ToLowerInvariant();
-        foreach (var fn in MathEvaluator.KnownFunctions)
-        {
-            if (lower.Contains(fn, StringComparison.Ordinal)) return true;
-        }
-        return c is 'e' or 'p' or 'i'; // 科学计数法 e、pi
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        return MathEvaluator.TryEvaluate(text) is not null;
     }
 }

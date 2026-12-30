@@ -201,7 +201,8 @@ public partial class SettingsWindow : Window
 
     private void RebuildIndex_Click(object sender, RoutedEventArgs e)
     {
-        _host.RebuildIndex();
+        // Reset 里要等构建线程收尾（最多 5 秒），放后台跑，免得设置窗与主窗一起卡住
+        Task.Run(() => _host.RebuildIndex());
         RefreshStatus();
     }
 

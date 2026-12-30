@@ -41,7 +41,7 @@ public sealed class ActionExecutor
             switch (result.ActionId)
             {
                 case "app.launch":
-                    return Start(arg, result.Path, out error);
+                    return Start(arg, result.ActionArguments, out error);
 
                 case "file.open":
                 case "folder.open":
@@ -193,8 +193,8 @@ public sealed class ActionExecutor
 
         try
         {
-            _clipboardListener.SuppressNext();
             Clipboard.SetText(text);
+            _clipboardListener.MarkOwnWrite();
             Toast?.Invoke("已复制到剪贴板");
             return true;
         }
@@ -217,8 +217,6 @@ public sealed class ActionExecutor
 
         try
         {
-            _clipboardListener.SuppressNext();
-
             switch (item.Kind)
             {
                 case ClipboardItemKind.Image when item.ImagePath is not null:
@@ -243,6 +241,7 @@ public sealed class ActionExecutor
                     break;
             }
 
+            _clipboardListener.MarkOwnWrite();
             Toast?.Invoke("已放回剪贴板，可直接粘贴");
             return true;
         }

@@ -188,8 +188,15 @@ public sealed class AppHost : IDisposable
         _theme.Apply(s.Theme);
         AutoStartService.SetEnabled(s.AutoStart);
 
+        // 索引范围/排除目录改了必须重建，否则用户改完看不到任何变化
+        var indexScopeChanged =
+            !s.IndexRoots.SequenceEqual(_index.IndexRoots, StringComparer.OrdinalIgnoreCase) ||
+            !s.ExcludedDirectories.SequenceEqual(_index.ExcludedDirectories, StringComparer.OrdinalIgnoreCase);
+
         _index.ExcludedDirectories = s.ExcludedDirectories;
         _index.IndexRoots = s.IndexRoots;
+
+        if (indexScopeChanged) Task.Run(() => RebuildIndex());
 
         if (s.ClipboardEnabled) _clipboardListener.Start();
         else _clipboardListener.Stop();

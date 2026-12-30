@@ -124,7 +124,10 @@ public sealed class SearchEngine : IDisposable
         var web = ordered.Where(r => r.Kind == ResultKind.Web).ToList();
         var main = ordered.Where(r => r.Kind != ResultKind.Web).ToList();
 
-        var threshold = 45.0;
+        // 空查询只可能来自浏览模式（Ctrl+4 翻剪贴板历史），此时没有"相关性"可言，
+        // 按相关性阈值收敛会把历史条目全部剔除，所以不设阈值。
+        // 收敛规则：前 5 条只要 >= 阈值就留，第 6 条起要求更高一档（阈值 + 10）
+        var threshold = query.IsEmpty ? 0.0 : 45.0;
         var converged = new List<SearchResult>();
         for (var i = 0; i < main.Count; i++)
         {
@@ -142,7 +145,8 @@ public sealed class SearchEngine : IDisposable
             if (converged.Count >= 40) break;
         }
 
-        // 标记最佳匹配：分数显著高于第二名时置顶
+        // 标记最佳匹配：分数显著领先第二名时给首条打标。
+        // 排序在上一步已按分数完成，这里只打标，不再重排（早先的 RemoveAt/Insert 是空操作）。
         if (converged.Count > 1)
         {
             var top = converged[0];
@@ -150,8 +154,6 @@ public sealed class SearchEngine : IDisposable
             if (!top.IsBestMatch && top.Score - second.Score >= 12 && top.Score >= 85)
             {
                 top.IsBestMatch = true;
-                converged.RemoveAt(0);
-                converged.Insert(0, top);
             }
         }
 

@@ -41,7 +41,17 @@ public sealed class SettingsService
 
                 var json = File.ReadAllText(_filePath);
                 var settings = JsonSerializer.Deserialize<AppSettings>(json, Options);
-                return settings ?? new AppSettings();
+                if (settings is null) return new AppSettings();
+
+                // JSON 反序列化会重建字典、丢掉声明时指定的比较器，
+                // 补回来，否则英文快捷短语重启后变成大小写敏感
+                if (!ReferenceEquals(settings.Phrases.Comparer, StringComparer.OrdinalIgnoreCase))
+                {
+                    settings.Phrases = new Dictionary<string, string>(settings.Phrases,
+                        StringComparer.OrdinalIgnoreCase);
+                }
+
+                return settings;
             }
             catch (Exception)
             {

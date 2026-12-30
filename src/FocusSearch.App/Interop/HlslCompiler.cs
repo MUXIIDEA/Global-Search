@@ -9,9 +9,6 @@ namespace FocusSearch.App.Interop;
 /// </summary>
 internal static class HlslCompiler
 {
-    // ID3DBlob 与 ID3D10Blob 同 IID
-    private static readonly Guid IID_ID3DBlob = new("8BA5FB08-5195-40E2-AC58-0D989C3A0102");
-
     [DllImport("d3dcompiler_47.dll", CharSet = CharSet.Ansi, SetLastError = true)]
     private static extern int D3DCompile(
         IntPtr pSrcData,
@@ -27,9 +24,6 @@ internal static class HlslCompiler
         out IntPtr ppErrorMsgs);
 
     private const uint D3DCOMPILE_OPTIMIZATION_LEVEL3 = 0x200;
-
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
-    private delegate int QueryInterfaceDelegate(IntPtr self, ref Guid iid, out IntPtr ppv);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate uint ReleaseDelegate(IntPtr self);
@@ -72,14 +66,15 @@ internal static class HlslCompiler
                 return false;
             }
 
-            var blob = QueryInterfaceBlob(codePtr);
-            var size = InvokeGetBufferSize(blob);
-            var ptr = InvokeGetBufferPointer(blob);
+            // D3DCompile 返回的已经是 ID3DBlob，直接读它的 vtable 即可。
+            // 早期实现先 QI 一次再连原指针一起释放：QI 同一 IID 在同一个对象上加一次引用，
+            // 释放次数却变成三次，引用计数提前归零后仍被使用（use-after-free）。这里只释放一次。
+            var size = InvokeGetBufferSize(codePtr);
+            var ptr = InvokeGetBufferPointer(codePtr);
 
             if (size <= 0 || ptr == IntPtr.Zero)
             {
                 error = $"字节码为空（size={size} ptr=0x{ptr.ToInt64():X}）";
-                Release(blob);
                 Release(codePtr);
                 return false;
             }
@@ -87,7 +82,6 @@ internal static class HlslCompiler
             bytecode = new byte[size];
             Marshal.Copy(ptr, bytecode, 0, size);
 
-            Release(blob);
             Release(codePtr);
             return true;
         }
@@ -100,23 +94,6 @@ internal static class HlslCompiler
         {
             Marshal.FreeHGlobal(src);
         }
-    }
-
-    private static IntPtr QueryInterfaceBlob(IntPtr unknown)
-    {
-        var vtbl = Marshal.ReadIntPtr(unknown);
-        var qi = Marshal.GetDelegateForFunctionPointer<QueryInterfaceDelegate>(
-            Marshal.ReadIntPtr(vtbl, 0));
-
-        var iid = IID_ID3DBlob;
-        if (qi(unknown, ref iid, out var ppv) == 0 && ppv != IntPtr.Zero)
-        {
-            // QI 自带 AddRef，原指针仍要释放
-            Release(unknown);
-            return ppv;
-        }
-
-        return unknown;
     }
 
     private static int InvokeGetBufferSize(IntPtr blob)

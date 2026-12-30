@@ -39,6 +39,12 @@ public sealed class SearchResult
     /// <summary>动作参数。</summary>
     public string? ActionArg { get; init; }
 
+    /// <summary>
+    /// 启动应用时使用的命令行参数（来自快捷方式）。为 null 表示不带参数启动。
+    /// 不能把 <see cref="Path"/> 当参数用——那会让程序把自己的可执行文件路径当成文档打开。
+    /// </summary>
+    public string? ActionArguments { get; init; }
+
     /// <summary>Tab 快速操作列表。</summary>
     public IReadOnlyList<QuickAction> QuickActions { get; init; } = Array.Empty<QuickAction>();
 

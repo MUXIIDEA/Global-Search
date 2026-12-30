@@ -8,13 +8,291 @@
         FontFamily="{StaticResource FsFontFamily}"
         Foreground="{DynamicResource FsTextPrimaryBrush}">
 
+  <Window.Resources>
+    <!-- 设置页的控件默认走系统主题（Aero2 浅色），与窗口的语义色表不一致：
+         深色主题下会出现白底下拉框、浅色页签与按钮，文字也偏灰。
+         这里按语义色表重画，颜色一律用 DynamicResource，跟随浅色 / 深色切换。
+         只放在本窗口资源里，不影响已经自带样式的主窗口。 -->
+
+    <!-- 下拉项：放在弹出层里，隐式样式够不着，所以由 ComboBox 显式指定 -->
+    <Style x:Key="FsComboBoxItemStyle" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="Bd" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsSelectedRowBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="ComboBox">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FsSeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="10,6" />
+      <Setter Property="ItemContainerStyle" Value="{StaticResource FsComboBoxItemStyle}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <Border x:Name="Bd" CornerRadius="6"
+                      Background="{TemplateBinding Background}"
+                      BorderBrush="{TemplateBinding BorderBrush}"
+                      BorderThickness="{TemplateBinding BorderThickness}" />
+              <ToggleButton x:Name="PART_Toggle" Focusable="False" ClickMode="Press"
+                            Background="Transparent" BorderThickness="0"
+                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent" />
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <!-- 选中项文本：本页的下拉项都是 ComboBoxItem，直接取它的 Content -->
+              <ContentPresenter Margin="{TemplateBinding Padding}" VerticalAlignment="Center" IsHitTestVisible="False"
+                                TextElement.Foreground="{TemplateBinding Foreground}"
+                                Content="{Binding SelectedItem.Content, RelativeSource={RelativeSource TemplatedParent}}" />
+              <Path Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource FsTextSecondaryBrush}" StrokeThickness="1.5"
+                    StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                    HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0" IsHitTestVisible="False" />
+              <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" VerticalOffset="4"
+                     IsOpen="{TemplateBinding IsDropDownOpen}" Focusable="False" PopupAnimation="Fade">
+                <Border CornerRadius="6" Padding="4"
+                        Background="{DynamicResource FsWindowSolidBrush}"
+                        BorderBrush="{DynamicResource FsSeparatorBrush}" BorderThickness="1"
+                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}">
+                  <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                    <ItemsPresenter />
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FsAccentBrush}" />
+              </Trigger>
+              <Trigger Property="IsDropDownOpen" Value="True">
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FsAccentBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="CheckBox">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <StackPanel Orientation="Horizontal" Background="Transparent">
+              <Border x:Name="Box" Width="16" Height="16" CornerRadius="4" VerticalAlignment="Center"
+                      Background="Transparent" BorderThickness="1.5"
+                      BorderBrush="{DynamicResource FsTextSecondaryBrush}">
+                <Path x:Name="Tick" Data="M 3.5 8.5 L 6.8 11.6 L 12.5 4.6"
+                      Stroke="{DynamicResource FsAccentBrush}" StrokeThickness="2"
+                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                      Visibility="Collapsed" />
+              </Border>
+              <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}" />
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible" />
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource FsAccentBrush}" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="Button">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FsSeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Bd" CornerRadius="6"
+                    Background="{TemplateBinding Background}"
+                    BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="{TemplateBinding BorderThickness}"
+                    Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
+                                TextElement.Foreground="{TemplateBinding Foreground}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsSelectedRowBrush}" />
+                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource FsAccentBrush}" />
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="Bd" Property="Opacity" Value="0.85" />
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <!-- 页签：前景色只设在页签头上。设在 TabItem 本身会顺着属性继承漏进页签内容，
+         把页面里的普通文字也染成强调色。 -->
+    <Style TargetType="TabItem">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TabItem">
+            <Border x:Name="Bd" CornerRadius="6" Padding="14,6" Margin="0,0,4,0" Background="Transparent">
+              <ContentPresenter x:Name="Header" ContentSource="Header" VerticalAlignment="Center"
+                                TextElement.Foreground="{DynamicResource FsTextSecondaryBrush}" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsSelectedRowBrush}" />
+                <Setter TargetName="Header" Property="TextElement.Foreground" Value="{DynamicResource FsAccentBrush}" />
+              </Trigger>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="Separator">
+      <Setter Property="Background" Value="{DynamicResource FsSeparatorBrush}" />
+    </Style>
+
+    <!-- 滚动条：系统主题的立体浅色滚动条在深色窗口里很刺眼 -->
+    <Style TargetType="ScrollBar">
+      <Setter Property="Width" Value="10" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ScrollBar">
+            <Grid Background="Transparent">
+              <Track x:Name="PART_Track" IsDirectionReversed="True">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command="{x:Static ScrollBar.PageUpCommand}" Opacity="0" Focusable="False" />
+                </Track.DecreaseRepeatButton>
+                <Track.IncreaseRepeatButton>
+                  <RepeatButton Command="{x:Static ScrollBar.PageDownCommand}" Opacity="0" Focusable="False" />
+                </Track.IncreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb>
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Border x:Name="Bd" CornerRadius="3" Margin="2"
+                                Background="{DynamicResource FsSeparatorBrush}" />
+                        <ControlTemplate.Triggers>
+                          <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsTextSecondaryBrush}" />
+                          </Trigger>
+                        </ControlTemplate.Triggers>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+              </Track>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="Orientation" Value="Horizontal">
+                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="Orientation" Value="Horizontal">
+          <Setter Property="Width" Value="Auto" />
+          <Setter Property="Height" Value="10" />
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- 页签内容沿逻辑树继承 TabControl / TabItem 的前景，而系统主题样式会把这条继承链
+         截断成系统控件文字色（深色主题下就是发灰看不清）。这里显式接管。 -->
+    <Style TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+    </Style>
+
+    <!-- 文本框：默认模板本来就吃 Background / Foreground / BorderBrush，只补色即可 -->
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FsSeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="CaretBrush" Value="{DynamicResource FsAccentBrush}" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource FsAccentBrush}" />
+    </Style>
+
+    <Style TargetType="ListBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="{DynamicResource FsSeparatorBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{DynamicResource FsTextPrimaryBrush}" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="Bd" CornerRadius="4" Padding="{TemplateBinding Padding}" Background="Transparent">
+              <ContentPresenter VerticalAlignment="Center" />
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsHoverRowBrush}" />
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource FsSelectedRowBrush}" />
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+
   <Grid Margin="16">
     <Grid.RowDefinitions>
       <RowDefinition Height="*" />
       <RowDefinition Height="Auto" />
     </Grid.RowDefinitions>
 
-    <TabControl x:Name="Tabs" Grid.Row="0" Background="Transparent" BorderThickness="0">
+    <TabControl x:Name="Tabs" Grid.Row="0" Background="Transparent" BorderThickness="0"
+                Foreground="{DynamicResource FsTextPrimaryBrush}">
 
       <!-- —— 通用 —— -->
       <TabItem Header="通用">
@@ -180,9 +458,11 @@
               <ListBox.ItemTemplate>
                 <DataTemplate>
                   <TextBlock>
-                    <Run Text="{Binding Key}" FontWeight="SemiBold" />
+                    <!-- Run.Text 默认是双向绑定，绑到匿名类型的只读属性会直接抛异常、整个窗口崩掉，
+                         所以这里必须显式写成 OneWay -->
+                    <Run Text="{Binding Key, Mode=OneWay}" FontWeight="SemiBold" />
                     <Run Text="  →  " />
-                    <Run Text="{Binding Value}" />
+                    <Run Text="{Binding Value, Mode=OneWay}" />
                   </TextBlock>
                 </DataTemplate>
               </ListBox.ItemTemplate>
@@ -202,7 +482,7 @@
 
             <TextBlock Text="已知限制" FontWeight="SemiBold" Margin="0,16,0,6" />
             <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
-                       Text="· 材质：Windows 上使用桌面亚克力，没有 Liquid Glass 的折射高光；关闭透明效果或远程桌面时自动降级为纯色。" />
+                       Text="· 材质：Windows 上以桌面亚克力为底，再叠一层自实现的液态玻璃（折射、色散、轮廓高光）；着色器不可用或系统关闭透明效果时退回纯亚克力，远程桌面等场景降级为纯色。" />
             <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"
                        Text="· 圆角：使用系统圆角（约 8dp），未做 26px 自绘连续圆角——自绘需要分层窗口，会失去系统圆角与阴影。" />
             <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource FsTextSecondaryBrush}"

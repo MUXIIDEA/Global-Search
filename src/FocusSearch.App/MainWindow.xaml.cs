@@ -31,11 +31,15 @@ public partial class MainWindow : Window
     private ResultKind? _categoryFilter;
     private int _searchVersion;
     private bool _selectionLocked; // 用户用方向键选过结果后，空格才用于快速预览
+    private bool _hiding;          // 正在跑淡出动画，用于取消被"重新呼出"打断的隐藏
     private SearchResult? _pendingConfirm;
     private string _lastQuery = string.Empty;
     private bool _ctrlHeld;
     private bool _suppressTextChanged;
     private int _historyIndex = -1;
+
+    /// <summary>最近一次检索的完整结果，主题切换时用来重建类别 chip。</summary>
+    private List<ResultViewModel> _lastResults = new();
 
     private readonly System.Windows.Threading.DispatcherTimer _toastTimer;
 
@@ -111,6 +115,9 @@ public partial class MainWindow : Window
         {
             Win32.ApplyDarkMode(hwnd, dark);
             ApplyWindowBrush();
+            // 模式按钮与类别 chip 的底色是查出来的 Brush 实例，不跟着主题字典走，要重取一次
+            UpdateModeButtons();
+            BuildCategoryChips(_lastResults);
         };
 
         InitGlass(hwnd);
@@ -225,9 +232,15 @@ public partial class MainWindow : Window
     {
         if (IsVisible)
         {
+            // 可能正处在 90ms 的淡出动画里：取消这次隐藏，否则动画结束会把窗口收起来
+            if (_hiding) CancelPendingHide();
             QueryBox.Focus();
             return;
         }
+
+        _hiding = false;
+        RootGrid.BeginAnimation(OpacityProperty, null);
+        RootGrid.Opacity = 1;
 
         ResetState();
         PositionWindow();
@@ -243,7 +256,7 @@ public partial class MainWindow : Window
     /// <summary>隐藏窗口，位置写入配置。</summary>
     public void HideWindow()
     {
-        if (!IsVisible) return;
+        if (!IsVisible || _hiding) return;
 
         SavePosition();
         StopGlass();
@@ -256,22 +269,34 @@ public partial class MainWindow : Window
 
         // 注意：不能用 Window.Opacity 做淡出——非 AllowsTransparency 窗口一旦改透明度，
         // WPF 会把它变成分层窗口，DWM 材质（亚克力）会立刻被抑制。
+        _hiding = true;
         var fade = new DoubleAnimation(RootGrid.Opacity, 0, TimeSpan.FromMilliseconds(90))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         fade.Completed += (_, _) =>
         {
+            if (!_hiding) return; // 期间已经被重新呼出，放弃这次隐藏
+            _hiding = false;
             Hide();
             RootGrid.Opacity = 1;
         };
         RootGrid.BeginAnimation(OpacityProperty, fade);
     }
 
+    /// <summary>取消尚未完成的隐藏动画，把窗口恢复成完全可见。</summary>
+    private void CancelPendingHide()
+    {
+        _hiding = false;
+        RootGrid.BeginAnimation(OpacityProperty, null);
+        RootGrid.Opacity = 1;
+    }
+
     /// <summary>热键：显示或隐藏。</summary>
     public void ToggleWindow()
     {
-        if (IsVisible) HideWindow();
+        // 正在淡出时再按一次，语义是"别关了"，直接回到完全显示状态
+        if (IsVisible && !_hiding) HideWindow();
         else ShowWindow();
     }
 
@@ -418,6 +443,7 @@ public partial class MainWindow : Window
 
         _selectionLocked = false;
         _historyIndex = -1;
+        _categoryFilter = null; // 换了关键词，上一次点的类别筛选不该继续生效
         RunSearch();
     }
 
@@ -463,6 +489,8 @@ public partial class MainWindow : Window
 
     private void ApplyResults(List<ResultViewModel> all)
     {
+        _lastResults = all;
+
         IEnumerable<ResultViewModel> shown = all;
 
         if (_categoryFilter is ResultKind kind)
@@ -605,11 +633,12 @@ public partial class MainWindow : Window
 
     private void UpdateModeButtons()
     {
-        var hasInput = QueryBox.Text.Trim().Length > 0;
+        // 有输入，或已经处在某个浏览模式里（例如 Ctrl+4 空输入翻剪贴板），都要能看到按钮
+        var showModes = QueryBox.Text.Trim().Length > 0 || _mode != BrowseMode.All;
 
         // 浏览模式按钮自动淡入
-        ModeButtons.Opacity = hasInput ? 1 : 0;
-        ModeButtons.IsHitTestVisible = hasInput;
+        ModeButtons.Opacity = showModes ? 1 : 0;
+        ModeButtons.IsHitTestVisible = showModes;
 
         SetActive(ModeApps, _mode == BrowseMode.Apps);
         SetActive(ModeFiles, _mode == BrowseMode.Files);
@@ -651,10 +680,13 @@ public partial class MainWindow : Window
         var hasInput = QueryBox.Text.Trim().Length > 0;
         var hasResults = ResultList.Items.Count > 0;
 
-        var targetWidth = hasInput && hasResults ? ExpandedWidth : EmptyWidth;
-        var targetHeight = hasInput && hasResults ? ExpandedHeight : EmptyHeight;
+        // 剪贴板浏览模式的用途就是空输入时翻历史，这种情况也要展开结果区
+        var expanded = hasResults && (hasInput || _mode == BrowseMode.Clipboard);
 
-        ResultsArea.Visibility = hasInput && hasResults ? Visibility.Visible : Visibility.Collapsed;
+        var targetWidth = expanded ? ExpandedWidth : EmptyWidth;
+        var targetHeight = expanded ? ExpandedHeight : EmptyHeight;
+
+        ResultsArea.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
 
         if (!animated || _settingsService.Current.ReduceMotion)
         {
@@ -852,12 +884,15 @@ public partial class MainWindow : Window
 
             case Key.Up:
                 e.Handled = true;
-                MoveSelection(-1);
+                // 输入框为空（或已经在翻历史）时用于回溯搜索历史（FR-26），否则移动选中项
+                if (QueryBox.Text.Length == 0 || _historyIndex >= 0) RecallHistory(-1);
+                else MoveSelection(-1);
                 break;
 
             case Key.Down:
                 e.Handled = true;
-                MoveSelection(1);
+                if (_historyIndex >= 0) RecallHistory(1);
+                else MoveSelection(1);
                 break;
 
             case Key.Tab:
@@ -908,22 +943,43 @@ public partial class MainWindow : Window
         }
     }
 
-    private void QueryBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    /// <summary>
+    /// 回溯搜索历史（FR-26）。delta 为 -1 表示更早、+1 表示更新；
+    /// 越界时清空输入框并退出历史浏览状态。
+    /// 实现放在窗口级的 PreviewKeyDown 里：隧道事件在 Window 上先于输入框触发，
+    /// 早先挂在 QueryBox.PreviewKeyDown 上的实现对按键永远收不到。
+    /// </summary>
+    private void RecallHistory(int delta)
     {
-        // 输入框为空时按上方向键回溯搜索历史（FR-26）
-        if (e.Key == Key.Up && QueryBox.Text.Length == 0)
-        {
-            var history = _settingsService.Current.SearchHistory;
-            if (history.Count == 0) return;
+        var history = _settingsService.Current.SearchHistory;
+        if (history.Count == 0) return;
 
-            e.Handled = true;
-            _historyIndex = _historyIndex < 0 ? history.Count - 1 : Math.Max(0, _historyIndex - 1);
-            _suppressTextChanged = true;
-            QueryBox.Text = history[_historyIndex];
-            QueryBox.SelectionStart = QueryBox.Text.Length;
-            _suppressTextChanged = false;
+        var index = _historyIndex < 0
+            ? (delta < 0 ? history.Count - 1 : -1)
+            : _historyIndex + delta;
+
+        if (index < 0 || index >= history.Count)
+        {
+            _historyIndex = -1;
+            _selectionLocked = false;
+            SetQueryText(string.Empty);
             RunSearch();
+            return;
         }
+
+        _historyIndex = index;
+        _selectionLocked = false;
+        SetQueryText(history[index]);
+        RunSearch();
+    }
+
+    /// <summary>写入输入框内容但不触发一次多余的检索。</summary>
+    private void SetQueryText(string text)
+    {
+        _suppressTextChanged = true;
+        QueryBox.Text = text;
+        QueryBox.SelectionStart = text.Length;
+        _suppressTextChanged = false;
     }
 
     private void MoveSelection(int delta)

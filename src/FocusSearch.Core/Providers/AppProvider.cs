@@ -53,12 +53,15 @@ public sealed class AppProvider : ISearchProvider
             {
                 var match = TextMatcher.Match(
                     query.LowerKeyword, entry.Name, entry.PinyinFull, entry.PinyinInitials);
+                var highlights = match.Highlights;
 
                 if (!match.IsMatch)
                 {
-                    // 允许用可执行文件名匹配（如输入 "word" 命中 "Microsoft Word"）
+                    // 允许用可执行文件名匹配（如输入 "word" 命中 "Microsoft Word"）。
+                    // 但这条 match 的高亮区间是按 xxx.exe 算的，套到标题上会错位，只取分数。
                     match = TextMatcher.Match(query.LowerKeyword, entry.LowerFileName);
                     if (!match.IsMatch) continue;
+                    highlights = Array.Empty<(int, int)>();
                 }
 
                 var score = match.Score;
@@ -74,8 +77,9 @@ public sealed class AppProvider : ISearchProvider
                     IconIndex = entry.IconIndex,
                     ActionId = "app.launch",
                     ActionArg = entry.LaunchPath,
+                    ActionArguments = entry.Arguments,
                     Score = score,
-                    Highlights = match.Highlights,
+                    Highlights = highlights,
                     Source = Name,
                     QuickActions = new[]
                     {

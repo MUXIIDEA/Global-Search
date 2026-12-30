@@ -84,6 +84,10 @@ public static class MathEvaluator
         // 隐式乘法：2(3+4) -> 2*(3+4)，)( -> )*(
         s = System.Text.RegularExpressions.Regex.Replace(s, @"(\d|\))\s*\(", "$1*(");
         s = System.Text.RegularExpressions.Regex.Replace(s, @"\)\s*(\d)", ")*$1");
+        // 数字紧跟常量或函数名也要补乘号：2pi、3sqrt(2)。只匹配已知标识符，
+        // 免得把科学计数法 1e5 拆成 1*e5。
+        s = System.Text.RegularExpressions.Regex.Replace(
+            s, @"(\d|\))\s*(sqrt|sin|cos|tan|log|ln|abs|exp|floor|ceil|round|pi)\b", "$1*$2");
         return s.Trim();
     }
 
@@ -110,20 +114,20 @@ public static class MathEvaluator
             }
         }
 
-        // term := power (('*'|'/') power)*
+        // term := unary (('*'|'/') unary)*
         private double ParseTerm()
         {
-            var value = ParsePower();
+            var value = ParseUnary();
             while (true)
             {
                 SkipWhitespace();
                 if (Match('*'))
                 {
-                    value *= ParsePower();
+                    value *= ParseUnary();
                 }
                 else if (Match('/'))
                 {
-                    var divisor = ParsePower();
+                    var divisor = ParseUnary();
                     if (divisor == 0) throw new DivideByZeroException();
                     value /= divisor;
                 }
@@ -134,26 +138,26 @@ public static class MathEvaluator
             }
         }
 
-        // power := unary ('^' power)?   右结合
-        private double ParsePower()
-        {
-            var baseValue = ParseUnary();
-            SkipWhitespace();
-            if (Match('^'))
-            {
-                var exponent = ParsePower();
-                return Math.Pow(baseValue, exponent);
-            }
-            return baseValue;
-        }
-
-        // unary := ('+'|'-') unary | primary
+        // unary := ('+'|'-') unary | power
+        // 负号优先级低于乘方：-2^2 必须算成 -(2^2) = -4，而不是 (-2)^2 = 4
         private double ParseUnary()
         {
             SkipWhitespace();
             if (Match('+')) return ParseUnary();
             if (Match('-')) return -ParseUnary();
-            return ParsePrimary();
+            return ParsePower();
+        }
+
+        // power := primary ('^' unary)?   右结合
+        private double ParsePower()
+        {
+            var baseValue = ParsePrimary();
+            SkipWhitespace();
+            if (Match('^'))
+            {
+                return Math.Pow(baseValue, ParseUnary());
+            }
+            return baseValue;
         }
 
         // primary := number | '(' expression ')' | func '(' expression ')' | const

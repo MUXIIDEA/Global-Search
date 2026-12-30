@@ -48,6 +48,15 @@ public sealed class CurrencyConverter : IDisposable
     private DateTime _fetchedAt = DateTime.MinValue;
     private bool _lastFetchFailed;
 
+    /// <summary>是否正有一次取数在跑。取数串行化：并发检索不会再各自发一遍请求。</summary>
+    private bool _fetching;
+
+    /// <summary>失败退避截止时间。离线时每个字符都重试一次 6 秒请求会把输入拖垮。</summary>
+    private DateTime _retryAfterUtc = DateTime.MinValue;
+
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromHours(6);
+    private static readonly TimeSpan RetryAfterFailure = TimeSpan.FromSeconds(60);
+
     public CurrencyConverter()
     {
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
@@ -168,10 +177,18 @@ public sealed class CurrencyConverter : IDisposable
     {
         lock (_gate)
         {
-            if (_rates is not null && DateTime.UtcNow - _fetchedAt < TimeSpan.FromHours(6))
+            if (_rates is not null && DateTime.UtcNow - _fetchedAt < CacheLifetime)
             {
                 return _rates;
             }
+
+            // 已经有一次取数在跑：本次直接按"不可用"返回，等它出结果后下一次查询自然命中缓存
+            if (_fetching) return null;
+
+            // 退避窗口内不再发请求，避免离线时每敲一个字符就挂一个 6 秒的超时请求
+            if (DateTime.UtcNow < _retryAfterUtc) return null;
+
+            _fetching = true;
         }
 
         try
@@ -196,6 +213,7 @@ public sealed class CurrencyConverter : IDisposable
                 _rates = map;
                 _fetchedAt = DateTime.UtcNow;
                 _lastFetchFailed = false;
+                _retryAfterUtc = DateTime.MinValue;
             }
             return map;
         }
@@ -203,6 +221,13 @@ public sealed class CurrencyConverter : IDisposable
         {
             MarkFailed();
             return null;
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _fetching = false;
+            }
         }
     }
 
@@ -212,6 +237,7 @@ public sealed class CurrencyConverter : IDisposable
         {
             _lastFetchFailed = true;
             _rates = null;
+            _retryAfterUtc = DateTime.UtcNow + RetryAfterFailure;
         }
     }
 

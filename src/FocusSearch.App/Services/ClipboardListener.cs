@@ -27,13 +27,24 @@ public sealed class ClipboardListener : IDisposable
     private HwndSource? _source;
     private IntPtr _hwnd;
     private bool _listening;
-    private bool _suppressNext;
+
+    /// <summary>
+    /// 本程序自己写入剪贴板之后的剪贴板序列号。
+    /// 早先用的是一个"抑制下一次通知"的布尔标志：写入失败时标志会残留，
+    /// 把用户随后的真实复制吞掉；一次写入产生多条通知时又会把自己写的内容记进历史。
+    /// 按序列号精确比对这两类问题都不存在。
+    /// </summary>
+    private uint _ownSequence;
 
     /// <summary>剪贴板出现新内容。</summary>
     public event Action<ClipboardPayload>? Changed;
 
-    /// <summary>本程序自己写入剪贴板时调用，避免把自己的写入记进历史。</summary>
-    public void SuppressNext() => _suppressNext = true;
+    /// <summary>本程序刚写完剪贴板后调用，记下写入后的序列号以忽略自己产生的通知。</summary>
+    public void MarkOwnWrite()
+    {
+        try { _ownSequence = Win32.GetClipboardSequenceNumber(); }
+        catch (Exception) { _ownSequence = 0; }
+    }
 
     public void Start()
     {
@@ -73,9 +84,12 @@ public sealed class ClipboardListener : IDisposable
         if (msg == Win32.WM_CLIPBOARDUPDATE)
         {
             handled = true;
-            if (_suppressNext)
+
+            // 自己写剪贴板产生的那一次通知：序列号匹配就跳过，不影响用户随后的复制
+            var sequence = Win32.GetClipboardSequenceNumber();
+            if (_ownSequence != 0 && sequence == _ownSequence)
             {
-                _suppressNext = false;
+                _ownSequence = 0;
                 return IntPtr.Zero;
             }
 

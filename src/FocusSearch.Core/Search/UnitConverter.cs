@@ -121,23 +121,29 @@ public static class UnitConverter
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
 
-        // 先按分隔词切左右两段，比一条大正则更不容易误切
-        var cut = -1;
-        var sepLen = 0;
+        // 逐个分隔词尝试，以"能解析出合法换算"为准，而不是取最早出现的那个：
+        // "in" 既是英文分隔词（5 feet in cm）又是英寸单位（10 in to cm），
+        // 取最早分隔符会把后者切成 "10" + "to cm"，直接换算不出来。
         foreach (var sep in Separators)
         {
-            var idx = text.IndexOf(sep, StringComparison.OrdinalIgnoreCase);
-            if (idx > 0 && (cut < 0 || idx < cut))
+            var from = 0;
+            while (true)
             {
-                cut = idx;
-                sepLen = sep.Length;
+                var idx = text.IndexOf(sep, from, StringComparison.OrdinalIgnoreCase);
+                if (idx <= 0) break;
+
+                var parsed = TryBuild(text[..idx], text[(idx + sep.Length)..]);
+                if (parsed is not null) return parsed;
+
+                from = idx + 1;
             }
         }
-        if (cut < 0) return null;
 
-        var left = text[..cut];
-        var right = text[(cut + sepLen)..];
+        return null;
+    }
 
+    private static Parsed? TryBuild(string left, string right)
+    {
         var m = NumberUnitPattern.Match(left);
         if (!m.Success) return null;
 
