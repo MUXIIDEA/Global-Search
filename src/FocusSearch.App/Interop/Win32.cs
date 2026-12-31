@@ -136,8 +136,28 @@ internal static class Win32
 
     private const int SM_REMOTESESSION = 0x1000;
 
+    // 虚拟屏幕（多显示器并集），抓屏外扩量要钳在它之内
+    private const int SM_XVIRTUALSCREEN = 76;
+    private const int SM_YVIRTUALSCREEN = 77;
+    private const int SM_CXVIRTUALSCREEN = 78;
+    private const int SM_CYVIRTUALSCREEN = 79;
+
     [DllImport("user32.dll")]
     internal static extern int GetSystemMetrics(int nIndex);
+
+    /// <summary>虚拟屏幕矩形（物理像素）。</summary>
+    internal static RECT GetVirtualScreen()
+    {
+        var left = GetSystemMetrics(SM_XVIRTUALSCREEN);
+        var top = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        return new RECT
+        {
+            Left = left,
+            Top = top,
+            Right = left + GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            Bottom = top + GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        };
+    }
 
     /// <summary>当前是否处于远程桌面会话（材质会被系统抑制）。</summary>
     private static bool IsRemoteSession()
@@ -188,6 +208,7 @@ internal static class Win32
     }
 
     internal const int WCA_ACCENT_POLICY = 19;
+    internal const int ACCENT_DISABLED = 0;
     internal const int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
 
     [DllImport("user32.dll")]
@@ -321,12 +342,56 @@ internal static class Win32
         }
     }
 
-    /// <summary>关闭材质（分层窗口或系统抑制时用）。</summary>
+    /// <summary>
+    /// 关闭材质。液态玻璃运行时要走这条：玻璃层是不透明的，DWM 材质只会被白白盖住，
+    /// 还会在四角留下一圈两种材质拼贴的月牙。三种材质模式都要能关干净，
+    /// 否则窗口四角会露出没被玻璃覆盖的亚克力。
+    /// </summary>
     internal static void ClearBackdrop(IntPtr hwnd)
     {
-        if (!IsWindows11_22H2OrLater) return;
-        var type = DWMSBT_NONE;
-        DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref type, sizeof(int));
+        if (IsWindows11_22H2OrLater)
+        {
+            var type = DWMSBT_NONE;
+            DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, ref type, sizeof(int));
+            return;
+        }
+
+        if (IsWindows11_22000)
+        {
+            var off = 0;
+            DwmSetWindowAttribute(hwnd, DWMWA_MICA_EFFECT, ref off, sizeof(int));
+            return;
+        }
+
+        if (IsWindows10_1809OrLater)
+        {
+            var policy = new ACCENT_POLICY
+            {
+                AccentState = ACCENT_DISABLED,
+                AccentFlags = 0,
+                GradientColor = 0,
+                AnimationId = 0
+            };
+
+            var size = Marshal.SizeOf<ACCENT_POLICY>();
+            var ptr = Marshal.AllocHGlobal(size);
+            try
+            {
+                Marshal.StructureToPtr(policy, ptr, false);
+                var data = new WINDOWCOMPOSITIONATTRIBDATA
+                {
+                    Attrib = WCA_ACCENT_POLICY,
+                    pvData = ptr,
+                    cbData = size
+                };
+
+                SetWindowCompositionAttribute(hwnd, ref data);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(ptr);
+            }
+        }
     }
 
 

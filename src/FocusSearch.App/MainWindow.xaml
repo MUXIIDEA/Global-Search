@@ -21,12 +21,13 @@
     </Grid.LayoutTransform>
 
     <!-- 液态玻璃层：折射窗口背后的画面（由 LiquidGlassLayer 挂着色器）。
+         铺满整个矩形、不在 WPF 侧裁圆角：窗口轮廓由 DWM 系统圆角决定，
+         两套圆角半径不一致会在四角留下一圈材质拼贴的月牙。
          背景几乎全透明但非零，保证未启用时看不出来、启用后着色器有渲染表面。 -->
-    <Border x:Name="GlassLayer" CornerRadius="12" Background="#02000000" />
+    <Border x:Name="GlassLayer" Background="#02000000" />
 
     <!-- 主面板 -->
     <Border x:Name="RootBorder"
-            CornerRadius="12"
             Background="{DynamicResource FsWindowTintBrush}"
             BorderBrush="{DynamicResource FsSeparatorBrush}"
             BorderThickness="1">
@@ -287,6 +288,9 @@
         </StackPanel>
       </StackPanel>
     </Border>
+
+    <!-- —— 边缘高光：铺在内容之上，不被色罩压暗。形状与折射共用同一份几何 —— -->
+    <Border x:Name="RimLayer" IsHitTestVisible="False" Background="{x:Null}" />
 
     <!-- —— 轻提示 —— -->
     <Border x:Name="ToastBorder" Visibility="Collapsed" VerticalAlignment="Bottom"

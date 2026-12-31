@@ -10,69 +10,114 @@ namespace FocusSearch.App.Services;
 /// 抓取窗口背后的屏幕画面，作为液态玻璃的折射背景。
 ///
 /// 要点：
-/// 1) 必须先把窗口自身从抓屏中排除（SetWindowDisplayAffinity + WDA_EXCLUDEFROMCAPTURE），
-///    否则抓回来的是窗口自己，折射无从谈起。代价是窗口可见期间截图、录屏、屏幕共享都拍不到它。
-/// 2) 缩小抓取：既省抓屏与上传开销，又天然带来模糊——折射背景本来就不需要清晰，
-///    着色器双线性放大后就是一层均匀的毛玻璃。缩小倍数越大越模糊。
-/// 3) 抓屏与上传都在 UI 线程做，实测约 7ms/帧，所以帧率定在 30fps 左右。
+/// 1) 抓屏区域必须比窗口大一圈（padding）。折射会把背景拉向中心，
+///    边缘处要采的是"窗口外面"的内容；抓屏区域等于窗口时，采样越界只能钳位到边缘像素，
+///    结果是边缘拉丝。
+/// 2) 必须先把窗口自身从抓屏中排除（SetWindowDisplayAffinity + WDA_EXCLUDEFROMCAPTURE），
+///    否则抓回来的是窗口自己。代价是窗口可见期间截图、录屏、屏幕共享都拍不到它。
+/// 3) 缓冲按最大窗口尺寸一次分配，尺寸动画期间只更新左上角的子矩形，不再每帧重建位图。
+/// 4) 缩小抓取：既省抓屏与上传开销，又天然带来模糊——折射背景本来就不需要清晰。
 /// </summary>
 internal sealed class BackdropCapture : IDisposable
 {
-    private WriteableBitmap? _target;
-    private System.Drawing.Bitmap? _scratch;
-    private System.Drawing.Bitmap? _small;
+    private readonly int _scale;
+    private readonly WriteableBitmap _target;
+    private readonly System.Drawing.Bitmap _scratch;
+    private readonly System.Drawing.Bitmap _small;
     private byte[] _rowBuffer = new byte[4096];
     private bool _disposed;
 
-    /// <summary>抓到的背景位图，可直接作为着色器的采样纹理。</summary>
-    internal WriteableBitmap? Bitmap => _target;
+    /// <param name="maxWidthPx">窗口最大宽度（物理像素），用于一次分配缓冲</param>
+    /// <param name="maxHeightPx">窗口最大高度（物理像素）</param>
+    /// <param name="padPx">抓屏外扩量（物理像素）</param>
+    /// <param name="scale">缩小倍数</param>
+    internal BackdropCapture(int maxWidthPx, int maxHeightPx, int padPx, int scale)
+    {
+        _scale = Math.Max(2, scale);
 
-    /// <summary>当前抓取分辨率。</summary>
-    internal (int Width, int Height) CaptureSize => _target is null
-        ? (0, 0)
-        : (_target.PixelWidth, _target.PixelHeight);
+        var regionWidth = maxWidthPx + padPx * 2;
+        var regionHeight = maxHeightPx + padPx * 2;
+
+        // 半分辨率中间缓冲：一次性缩到位会混叠出横向条纹，分两级更干净
+        _scratch = new System.Drawing.Bitmap(
+            Math.Max(2, regionWidth / 2), Math.Max(2, regionHeight / 2),
+            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+
+        var texWidth = Math.Max(2, (int)Math.Ceiling(regionWidth / (double)_scale));
+        var texHeight = Math.Max(2, (int)Math.Ceiling(regionHeight / (double)_scale));
+
+        _small = new System.Drawing.Bitmap(texWidth, texHeight,
+            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        _target = new WriteableBitmap(texWidth, texHeight, 96, 96, PixelFormats.Bgra32, null);
+    }
+
+    /// <summary>抓到的背景位图，可直接作为着色器的采样纹理。</summary>
+    internal WriteableBitmap Bitmap => _target;
+
+    /// <summary>背景纹理尺寸（纹素）。</summary>
+    internal (int Width, int Height) CaptureSize => (_target.PixelWidth, _target.PixelHeight);
 
     /// <summary>累计抓取帧数，用于自测统计。</summary>
     internal long FrameCount { get; private set; }
 
     /// <summary>
-    /// 抓取窗口矩形背后的画面并写入位图。
-    /// 窗口尺寸变化时会重新分配缓冲。
+    /// 只算几何、不抓屏：窗口尺寸、四周外扩量（钳到虚拟屏幕内）、纹理尺寸与换算系数。
+    /// 布局变了着色器就要重新编译，所以这一步必须便宜。
     /// </summary>
-    /// <returns>是否成功。</returns>
-    internal bool Capture(IntPtr hwnd, int scale = 8)
+    internal bool TryMeasure(IntPtr hwnd, int padPx, out GlassLayout layout)
+    {
+        layout = default;
+        if (_disposed || hwnd == IntPtr.Zero) return false;
+        if (!Win32.GetWindowRect(hwnd, out var rect)) return false;
+        if (rect.Width < 8 || rect.Height < 8) return false;
+
+        var screen = Win32.GetVirtualScreen();
+
+        var padLeft = Math.Clamp(padPx, 0, Math.Max(0, rect.Left - screen.Left));
+        var padTop = Math.Clamp(padPx, 0, Math.Max(0, rect.Top - screen.Top));
+        var padRight = Math.Clamp(padPx, 0, Math.Max(0, screen.Right - rect.Right));
+        var padBottom = Math.Clamp(padPx, 0, Math.Max(0, screen.Bottom - rect.Bottom));
+
+        var regionWidth = rect.Width + padLeft + padRight;
+        var regionHeight = rect.Height + padTop + padBottom;
+
+        var texWidth = Math.Clamp((int)Math.Ceiling(regionWidth / (double)_scale), 1, _small.Width);
+        var texHeight = Math.Clamp((int)Math.Ceiling(regionHeight / (double)_scale), 1, _small.Height);
+
+        layout = new GlassLayout(
+            rect.Width, rect.Height,
+            padLeft, padTop, padRight, padBottom,
+            _target.PixelWidth, _target.PixelHeight,
+            texWidth / (double)regionWidth,
+            texHeight / (double)regionHeight,
+            0, 0);
+
+        return true;
+    }
+
+    /// <summary>按给定布局抓一帧，写进背景纹理的左上角子矩形。</summary>
+    internal bool Capture(IntPtr hwnd, in GlassLayout layout)
     {
         if (_disposed || hwnd == IntPtr.Zero) return false;
         if (!Win32.GetWindowRect(hwnd, out var rect)) return false;
-        if (rect.Width <= 0 || rect.Height <= 0) return false;
 
-        // 两级降采样：先半分辨率抓屏，再缩到目标尺寸。
-        // 一次性缩 8 倍会混叠出横向条纹；分级缩放每一级都在做面积平均，模糊更干净。
-        var halfW = Math.Max(1, rect.Width / 2);
-        var halfH = Math.Max(1, rect.Height / 2);
-        var w = Math.Max(1, rect.Width / Math.Max(1, scale));
-        var h = Math.Max(1, rect.Height / Math.Max(1, scale));
+        var regionWidth = layout.Width + layout.PadLeft + layout.PadRight;
+        var regionHeight = layout.Height + layout.PadTop + layout.PadBottom;
+        if (regionWidth < 8 || regionHeight < 8) return false;
 
-        if (_target is null || _target.PixelWidth != w || _target.PixelHeight != h)
-        {
-            _target = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgra32, null);
-            _scratch?.Dispose();
-            _scratch = new System.Drawing.Bitmap(halfW, halfH,
-                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-            _small?.Dispose();
-            _small = new System.Drawing.Bitmap(w, h,
-                System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        }
-
-        if (_scratch is null || _small is null || _target is null) return false;
+        var halfWidth = Math.Clamp(regionWidth / 2, 1, _scratch.Width);
+        var halfHeight = Math.Clamp(regionHeight / 2, 1, _scratch.Height);
+        var texWidth = Math.Clamp((int)Math.Ceiling(regionWidth / (double)_scale), 1, _small.Width);
+        var texHeight = Math.Clamp((int)Math.Ceiling(regionHeight / (double)_scale), 1, _small.Height);
 
         try
         {
             using (var g = System.Drawing.Graphics.FromImage(_scratch))
             {
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
-                g.CopyFromScreen(rect.Left, rect.Top, 0, 0,
-                    new System.Drawing.Size(halfW, halfH),
+                g.CopyFromScreen(
+                    rect.Left - layout.PadLeft, rect.Top - layout.PadTop, 0, 0,
+                    new System.Drawing.Size(halfWidth, halfHeight),
                     System.Drawing.CopyPixelOperation.SourceCopy);
             }
 
@@ -80,10 +125,13 @@ internal sealed class BackdropCapture : IDisposable
             {
                 g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
-                g.DrawImage(_scratch, new System.Drawing.Rectangle(0, 0, w, h));
+                g.DrawImage(_scratch,
+                    new System.Drawing.Rectangle(0, 0, texWidth, texHeight),
+                    new System.Drawing.Rectangle(0, 0, halfWidth, halfHeight),
+                    System.Drawing.GraphicsUnit.Pixel);
             }
 
-            Upload(_small, _target);
+            Upload(texWidth, texHeight);
             FrameCount++;
             return true;
         }
@@ -94,42 +142,42 @@ internal sealed class BackdropCapture : IDisposable
         }
     }
 
-    private void Upload(System.Drawing.Bitmap source, WriteableBitmap target)
+    private void Upload(int width, int height)
     {
-        var rowBytes = source.Width * 4;
+        var rowBytes = width * 4;
         if (_rowBuffer.Length < rowBytes)
         {
             _rowBuffer = new byte[rowBytes];
         }
 
-        var data = source.LockBits(
-            new System.Drawing.Rectangle(0, 0, source.Width, source.Height),
+        var data = _small.LockBits(
+            new System.Drawing.Rectangle(0, 0, width, height),
             System.Drawing.Imaging.ImageLockMode.ReadOnly,
             System.Drawing.Imaging.PixelFormat.Format32bppArgb);
 
         try
         {
-            target.Lock();
+            _target.Lock();
             try
             {
-                for (var y = 0; y < source.Height; y++)
+                for (var y = 0; y < height; y++)
                 {
                     var srcRow = data.Scan0 + y * data.Stride;
-                    var dstRow = target.BackBuffer + y * target.BackBufferStride;
+                    var dstRow = _target.BackBuffer + y * _target.BackBufferStride;
                     Marshal.Copy(srcRow, _rowBuffer, 0, rowBytes);
                     Marshal.Copy(_rowBuffer, 0, dstRow, rowBytes);
                 }
 
-                target.AddDirtyRect(new Int32Rect(0, 0, source.Width, source.Height));
+                _target.AddDirtyRect(new Int32Rect(0, 0, width, height));
             }
             finally
             {
-                target.Unlock();
+                _target.Unlock();
             }
         }
         finally
         {
-            source.UnlockBits(data);
+            _small.UnlockBits(data);
         }
     }
 
@@ -138,10 +186,7 @@ internal sealed class BackdropCapture : IDisposable
         if (_disposed) return;
         _disposed = true;
 
-        _scratch?.Dispose();
-        _scratch = null;
-        _small?.Dispose();
-        _small = null;
-        _target = null;
+        _scratch.Dispose();
+        _small.Dispose();
     }
 }

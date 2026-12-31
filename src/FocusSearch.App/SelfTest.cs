@@ -127,6 +127,15 @@ public static class SelfTest
 
                 report.AppendLine($"屏幕抓图：screen-acrylic-expanded.png、screen-acrylic-empty.png");
                 report.AppendLine($"[液态玻璃] 累计抓取帧数={host.Window.GlassFrames}");
+                report.AppendLine($"[液态玻璃] 布局={host.Window.GlassSummary}");
+
+                // 屏幕抓图会先把玻璃停掉（否则窗口被排除在抓屏之外），所以再离屏渲染一张带玻璃的：
+                // RenderTargetBitmap 画的是 WPF 视觉树，着色器与顶层高光都在里面，可离线核对折射与边缘
+                host.Window.SetQueryForTest("蓝牙");
+                await Task.Delay(1200);
+                report.AppendLine($"[液态玻璃] 展开态布局={host.Window.GlassSummary}");
+                host.Window.RenderToPng(Path.Combine(outputDir, "window-glass.png"));
+                report.AppendLine("玻璃渲染：window-glass.png（含折射与顶层边缘高光）");
             }
             catch (Exception ex)
             {

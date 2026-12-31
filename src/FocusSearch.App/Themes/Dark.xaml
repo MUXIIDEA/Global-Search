@@ -11,8 +11,9 @@
   <Color x:Key="FsHoverRowColor">#14FFFFFF</Color>
   <!-- 材质生效时的色罩：只压一层很淡的暗色，保留背后的实时模糊 -->
   <Color x:Key="FsWindowTintColor">#401E1F22</Color>
-  <!-- 液态玻璃生效时的色罩：背后的模糊是自己抓的，比 DWM 弱，色罩要厚一点保可读 -->
-  <Color x:Key="FsWindowGlassTintColor">#8C1E1F22</Color>
+  <!-- 液态玻璃生效时的色罩：玻璃的模糊是自己抓屏缩放出来的，比 DWM 弱，
+       但通透感全靠这层罩不压死折射与高光，所以只留两成多 -->
+  <Color x:Key="FsWindowGlassTintColor">#3D1E1F22</Color>
 
   <SolidColorBrush x:Key="FsTextPrimaryBrush" Color="{StaticResource FsTextPrimaryColor}" />
   <SolidColorBrush x:Key="FsTextSecondaryBrush" Color="{StaticResource FsTextSecondaryColor}" />

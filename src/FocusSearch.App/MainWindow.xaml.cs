@@ -46,6 +46,9 @@ public partial class MainWindow : Window
     /// <summary>液态玻璃层；未启用或初始化失败时为 null，窗口退回 DWM 亚克力。</summary>
     private LiquidGlassLayer? _glass;
 
+    /// <summary>窗口句柄，材质与玻璃层都按它操作。</summary>
+    private IntPtr _hwnd;
+
     private const double EmptyWidth = 680;
     private const double EmptyHeight = 52;
     private const double ExpandedWidth = 740;
@@ -92,6 +95,7 @@ public partial class MainWindow : Window
     {
         var helper = new System.Windows.Interop.WindowInteropHelper(this);
         var hwnd = helper.Handle;
+        _hwnd = hwnd;
 
         Win32.HideFromTaskbar(hwnd);
         Win32.ApplyRoundedCorners(hwnd);
@@ -109,39 +113,66 @@ public partial class MainWindow : Window
 
         BackdropMode = Win32.ApplyBackdrop(hwnd);
         BackdropError = Win32.LastBackdropError;
-        ApplyWindowBrush();
+        ApplyMaterial();
 
         _theme.ThemeChanged += dark =>
         {
             Win32.ApplyDarkMode(hwnd, dark);
-            ApplyWindowBrush();
+            ApplyMaterial();
+            _glass?.SetDark(dark);
             // 模式按钮与类别 chip 的底色是查出来的 Brush 实例，不跟着主题字典走，要重取一次
             UpdateModeButtons();
             BuildCategoryChips(_lastResults);
+        };
+
+        // 换了 DPI：透镜、斜面、圆角都要按新缩放重算，否则透镜变薄、高光错位
+        DpiChanged += (_, _) =>
+        {
+            if (_hwnd == IntPtr.Zero) return;
+
+            var wasRunning = _glass?.IsRunning ?? false;
+            InitGlass(_hwnd);
+            if (wasRunning && _glass is not null && IsVisible)
+            {
+                StartGlass();
+            }
         };
 
         InitGlass(hwnd);
     }
 
     /// <summary>
-    /// 按当前材质模式给窗口选底色。主题切换后要重新走一遍：
+    /// 按当前材质模式与玻璃状态决定窗口底色、描边与 DWM 材质。
+    /// 主题切换、玻璃开关、初始化失败时都要重新走一遍：
     /// 画刷是查出来的实例，不会跟着主题字典自动换。
     /// </summary>
-    private void ApplyWindowBrush()
+    private void ApplyMaterial()
     {
+        var glassOn = _glass is not null;
+
         if (BackdropMode == "solid")
         {
             // 材质不可用：纯色兜底，保证文字可读
             var solid = (Brush)FindResource("FsWindowSolidBrush");
             RootBorder.Background = solid;
+            RootBorder.BorderThickness = new Thickness(1);
             Background = solid;
             return;
         }
 
+        // 玻璃层是不透明的：DWM 材质只会被白盖一层，还会在四角留下一圈材质拼贴的月牙
+        if (_hwnd != IntPtr.Zero)
+        {
+            if (glassOn) Win32.ClearBackdrop(_hwnd);
+            else Win32.ApplyBackdrop(_hwnd);
+        }
+
         // 材质可用：只叠一层淡色罩，保留背后的实时模糊。
-        // 液态玻璃的模糊是自己抓屏缩放出来的，比 DWM 弱，色罩要更厚一点。
-        var key = _glass is not null ? "FsWindowGlassTintBrush" : "FsWindowTintBrush";
-        RootBorder.Background = (Brush)FindResource(key);
+        // 玻璃的模糊是自己抓屏缩放出来的，比 DWM 弱，色罩略厚一点保可读。
+        RootBorder.Background = (Brush)FindResource(glassOn ? "FsWindowGlassTintBrush" : "FsWindowTintBrush");
+
+        // 玻璃的边缘由顶层高光贴图负责，1px 描边会和它打架
+        RootBorder.BorderThickness = glassOn ? new Thickness(0) : new Thickness(1);
         Background = Brushes.Transparent;
     }
 
@@ -157,6 +188,9 @@ public partial class MainWindow : Window
     /// <summary>液态玻璃累计抓取帧数，用于自测统计。</summary>
     public long GlassFrames => _glass?.FrameCount ?? 0;
 
+    /// <summary>玻璃层当前几何布局（窗口尺寸、外扩量、纹理与折射上限），自测与日志用。</summary>
+    public string GlassSummary => _glass?.Describe() ?? "未启用";
+
     /// <summary>
     /// 按当前配置初始化液态玻璃。失败时窗口保持 DWM 材质，不影响可用性。
     /// </summary>
@@ -164,11 +198,12 @@ public partial class MainWindow : Window
     {
         _glass?.Dispose();
         _glass = null;
+        RimLayer.Background = null;
 
         if (!_settingsService.Current.LiquidGlass)
         {
             GlassMode = "已关闭";
-            ApplyWindowBrush();
+            ApplyMaterial();
             return;
         }
 
@@ -176,22 +211,28 @@ public partial class MainWindow : Window
         {
             // 系统关掉了透明效果（透明效果开关 / 高对比度 / 远程桌面），尊重系统设置
             GlassMode = $"未启用（系统材质不可用：{BackdropError}）";
-            ApplyWindowBrush();
+            ApplyMaterial();
             return;
         }
 
-        var layer = new LiquidGlassLayer();
-        if (!layer.TryAttach(GlassLayer, hwnd, out var error))
+        // 所有长度参数都以 DIP 为基准，透镜与圆角都要按当前显示器的缩放换算
+        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        var layer = new LiquidGlassLayer(ExpandedWidth, ExpandedHeight, dpi, new LiquidGlassParameters())
+        {
+            IsDark = _theme.IsDark
+        };
+
+        if (!layer.TryAttach(GlassLayer, RimLayer, hwnd, out var error))
         {
             layer.Dispose();
             GlassMode = $"初始化失败（{error}）";
-            ApplyWindowBrush();
+            ApplyMaterial();
             return;
         }
 
         _glass = layer;
         GlassMode = "已挂载";
-        ApplyWindowBrush();
+        ApplyMaterial();
     }
 
     private void StartGlass()
@@ -207,7 +248,8 @@ public partial class MainWindow : Window
         GlassMode = $"启动失败（{_glass.Error}）";
         _glass.Dispose();
         _glass = null;
-        ApplyWindowBrush();
+        RimLayer.Background = null;
+        ApplyMaterial();
     }
 
     private void StopGlass() => _glass?.Stop();
