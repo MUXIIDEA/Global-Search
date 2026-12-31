@@ -7,6 +7,9 @@ dist/
 *.suo
 *.aps
 
+# IDE 配置
+.trae/
+
 # 本机工具链与 NuGet 缓存
 .nuget-packages/
 .nuget-probe/

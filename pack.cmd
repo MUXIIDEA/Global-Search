@@ -1,7 +1,7 @@
 @echo off
 rem 发布自包含版本并编译安装包。SDK、NuGet 缓存与打包工具都放在 E 盘，不往 C 盘写。
 rem 用法：pack.cmd
-rem 产物：dist\app\（自包含程序）  dist\FocusSearch-Setup-2.0.0-x64.exe（安装包）
+rem 产物：dist\app\（自包含程序）  dist\FocusSearch-Setup-2.1.0-x64.exe（安装包）
 set DOTNET_ROOT=E:\dotnet-sdk
 set NUGET_PACKAGES=E:\Global search\.nuget-packages
 set DOTNET_CLI_TELEMETRY_OPTOUT=1
