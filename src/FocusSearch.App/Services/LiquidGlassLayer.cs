@@ -24,6 +24,21 @@ internal sealed class LiquidGlassLayer : IDisposable
     /// <summary>连续抓屏失败到这个帧数就判定背景不可用，交给调用方退回 DWM 材质。</summary>
     private const int FailureLimit = 30;
 
+    /// <summary>背景在动时的帧间隔（约 30fps）。</summary>
+    private static readonly TimeSpan ActiveInterval = TimeSpan.FromMilliseconds(33);
+
+    /// <summary>背景静止时的帧间隔（约 4fps）：只抓屏做脏检测，不降采样、不上传。</summary>
+    private static readonly TimeSpan IdleInterval = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>窗口正在移动时的帧间隔（约 60fps）：拖动时背景每个像素都在变，值得多抓几帧。</summary>
+    private static readonly TimeSpan MovingInterval = TimeSpan.FromMilliseconds(16);
+
+    /// <summary>连续这么多帧背景没变就降帧；背景一动立刻回到活跃帧率。</summary>
+    private const int IdleFrames = 3;
+
+    /// <summary>距上次窗口移动不超过这个时长就按"移动中"处理（拖动是成串的事件）。</summary>
+    private const long MovingWindowMs = 180;
+
     private readonly BackdropCapture _capture;
     private readonly DispatcherTimer _timer;
     private readonly ImageBrush _farBrush = new()
@@ -55,6 +70,9 @@ internal sealed class LiquidGlassLayer : IDisposable
     private int _stableFrames;
     private bool _mapsDirty;
     private long _lastPumpMs;
+    private long _lastMoveMs = -1_000_000;
+    private int _idleFrames;
+    private TimeSpan _interval = ActiveInterval;
     private bool _disposed;
 
     /// <param name="maxWidthDip">窗口最大宽度（DIP），用于一次分配抓屏缓冲</param>
@@ -85,7 +103,7 @@ internal sealed class LiquidGlassLayer : IDisposable
 
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
-            Interval = TimeSpan.FromMilliseconds(33)
+            Interval = _interval
         };
         _timer.Tick += (_, _) => Pump();
 
@@ -113,6 +131,15 @@ internal sealed class LiquidGlassLayer : IDisposable
     /// <summary>累计抓取帧数，用于自测统计。</summary>
     internal long FrameCount => _capture.FrameCount;
 
+    /// <summary>累计真正写进背景纹理的帧数。</summary>
+    internal long UploadCount => _capture.UploadCount;
+
+    /// <summary>累计因背景未变而跳过上传的帧数。</summary>
+    internal long SkippedCount => _capture.SkippedCount;
+
+    /// <summary>当前帧间隔（毫秒），自测与日志用。</summary>
+    internal double IntervalMs => _interval.TotalMilliseconds;
+
     /// <summary>连续抓屏失败次数。</summary>
     internal int ConsecutiveFailures => _capture.ConsecutiveFailures;
 
@@ -138,7 +165,9 @@ internal sealed class LiquidGlassLayer : IDisposable
             (Error is null ? string.Empty : $"：{Error}"),
             $"{(ConsecutiveFailures == 0 ? "PASS" : "WARN")} 连续抓屏失败={ConsecutiveFailures}",
             $"INFO 景深：近景 {_nearScale}× / 远景 {_farScale}×，模糊半径≈{_blurPx:0}px，" +
-            $"远景抽头间距={_farTap:0.##} 纹素，中心远景占比={Parameters.DepthBias:0.##}"
+            $"远景抽头间距={_farTap:0.##} 纹素，中心远景占比={Parameters.DepthBias:0.##}",
+            $"INFO 脏检测：抓取 {FrameCount} 帧 / 上传 {UploadCount} 帧 / 跳过 {SkippedCount} 帧，" +
+            $"当前帧间隔={IntervalMs:0}ms"
         };
 
         return lines;
@@ -230,9 +259,12 @@ internal sealed class LiquidGlassLayer : IDisposable
     /// </summary>
     internal void RequestPump()
     {
-        if (_disposed || !_timer.IsEnabled) return;
+        if (_disposed) return;
 
         var now = _clock.ElapsedMilliseconds;
+        _lastMoveMs = now;
+
+        if (!_timer.IsEnabled) return;
         if (now - _lastPumpMs < 12) return;
 
         Pump();
@@ -266,7 +298,8 @@ internal sealed class LiquidGlassLayer : IDisposable
     }
 
     /// <summary>主题切换后重算边缘高光（高光强度分深浅两套）。</summary>
-    internal void SetDark(bool dark)    {
+    internal void SetDark(bool dark)
+    {
         if (IsDark == dark) return;
         IsDark = dark;
         if (IsAttached)
@@ -317,6 +350,8 @@ internal sealed class LiquidGlassLayer : IDisposable
             return;
         }
 
+        UpdateCadence();
+
         // 位移场与高光贴图按归一化坐标生成，尺寸动画期间可以先复用旧的；
         // 尺寸连续稳定两帧后再重算，避免每帧重算十几万像素。
         if (_mapSize != (layout.Width, layout.Height))
@@ -331,6 +366,34 @@ internal sealed class LiquidGlassLayer : IDisposable
             RebuildRim(layout.Width, layout.Height);
             _mapsDirty = false;
         }
+    }
+
+    /// <summary>
+    /// 按背景活动度调帧间隔：窗口在动 → 60fps；背景在变 → 30fps；背景连续静止 → 4fps。
+    /// 静止时每帧仍然抓屏做脏检测（很便宜），只是不降采样、不上传纹理。
+    /// </summary>
+    private void UpdateCadence()
+    {
+        var now = _clock.ElapsedMilliseconds;
+        var moving = now - _lastMoveMs <= MovingWindowMs;
+
+        if (moving || _capture.LastFrameChanged)
+        {
+            _idleFrames = 0;
+        }
+        else if (_idleFrames < IdleFrames)
+        {
+            _idleFrames++;
+        }
+
+        var target = moving ? MovingInterval
+            : _idleFrames >= IdleFrames ? IdleInterval
+            : ActiveInterval;
+
+        if (target == _interval) return;
+
+        _interval = target;
+        _timer.Interval = target;
     }
 
     /// <summary>给布局补上两个轴的位移编码上限与远景抽头间距——着色器内联的是同一组常量。</summary>

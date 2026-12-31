@@ -20,9 +20,23 @@ namespace FocusSearch.App.Services;
 ///    双三次在 4 倍以上的缩小里会混叠出横向条纹，面积平均不会。
 /// 5) 同时产出两层：近景（略清晰）与远景（更糊）。着色器按位移长度在两者之间混合，
 ///    中心保留一点清晰、边缘更糊，这就是景深。
+/// 6) 带脏检测：抓屏后按 8px 网格稀疏采样与上一帧比对，背景没变就跳过降采样与纹理上传。
+///    降采样是整条链路里最贵的一步，桌面静止时跳过它能省下大部分 CPU。
 /// </summary>
 internal sealed class BackdropCapture : IDisposable
 {
+    /// <summary>脏检测的采样步长（物理像素）：每 8px 取一个点。</summary>
+    private const int ProbeStep = 8;
+
+    /// <summary>单个采样点允许的通道误差；超过才算"变了"。</summary>
+    private const int ProbeTolerance = 3;
+
+    /// <summary>至少这么多采样点超差才判定背景变了，滤掉压缩噪声之类的单点抖动。</summary>
+    private const int ProbeChangedSamples = 2;
+
+    /// <summary>连续跳过这么多帧后强制刷新一次，防止采样网格漏掉细小变化。</summary>
+    private const int MaxSkippedFrames = 20;
+
     private readonly int _nearScale;
     private readonly int _farScale;
     private readonly System.Drawing.Bitmap _scratch;
@@ -38,6 +52,11 @@ internal sealed class BackdropCapture : IDisposable
     private Weights? _nearY;
     private Weights? _farX;
     private Weights? _farY;
+
+    private byte[] _probe = Array.Empty<byte>();
+    private int _probeWidth;
+    private int _probeHeight;
+    private int _skippedFrames;
 
     private bool _disposed;
 
@@ -83,6 +102,15 @@ internal sealed class BackdropCapture : IDisposable
 
     /// <summary>累计抓取帧数，用于自测统计。</summary>
     internal long FrameCount { get; private set; }
+
+    /// <summary>累计真正写进纹理的帧数；背景没变时会跳过上传，这个数增长得比 <see cref="FrameCount"/> 慢。</summary>
+    internal long UploadCount { get; private set; }
+
+    /// <summary>累计因背景未变而跳过上传的帧数。</summary>
+    internal long SkippedCount { get; private set; }
+
+    /// <summary>最近一帧背景是否与上一帧不同。</summary>
+    internal bool LastFrameChanged { get; private set; } = true;
 
     /// <summary>连续抓屏失败次数；成功一帧即清零。</summary>
     internal int ConsecutiveFailures { get; private set; }
@@ -157,6 +185,21 @@ internal sealed class BackdropCapture : IDisposable
 
             ReadScratch(srcWidth, srcHeight);
 
+            FrameCount++;
+            ConsecutiveFailures = 0;
+            LastFrameChanged = ProbeChanged(srcWidth, srcHeight);
+
+            // 背景没变就不必重新降采样与上传：降采样是整条链路里最贵的一步，
+            // 桌面静止时跳过它，CPU 占用能降一大截。连续跳过到上限后强制刷新一次，
+            // 防止采样网格漏掉网格之间的细小变化。
+            if (!LastFrameChanged && _skippedFrames < MaxSkippedFrames)
+            {
+                _skippedFrames++;
+                SkippedCount++;
+                return true;
+            }
+
+            _skippedFrames = 0;
             EnsureBuffers(srcWidth, srcHeight, nearWidth, nearHeight, farWidth, farHeight);
 
             Downsample(srcWidth, srcHeight, nearWidth, nearHeight, ref _nearX, ref _nearY, _nearPixels);
@@ -165,8 +208,7 @@ internal sealed class BackdropCapture : IDisposable
             _near.WritePixels(new Int32Rect(0, 0, nearWidth, nearHeight), _nearPixels, nearWidth * 4, 0);
             _far.WritePixels(new Int32Rect(0, 0, farWidth, farHeight), _farPixels, farWidth * 4, 0);
 
-            FrameCount++;
-            ConsecutiveFailures = 0;
+            UploadCount++;
             return true;
         }
         catch (Exception)
@@ -174,6 +216,85 @@ internal sealed class BackdropCapture : IDisposable
             // 抓屏失败（会话切换、锁屏等）时保留上一帧，不让窗口变黑
             return Fail();
         }
+    }
+
+    /// <summary>
+    /// 脏检测：在抓屏缓冲上按 8px 网格稀疏采样，与上一帧逐点比较。
+    /// 采样而不是逐像素比对，是因为后者本身就不比降采样便宜；
+    /// 网格足够密，窗口背后任何成片的变化都会命中。
+    /// </summary>
+    private bool ProbeChanged(int width, int height)
+    {
+        var cols = (width + ProbeStep - 1) / ProbeStep;
+        var rows = (height + ProbeStep - 1) / ProbeStep;
+        var needed = cols * rows * 3;
+
+        // 抓屏区域尺寸变了：采样布局跟着变，没法比，直接当"变了"
+        if (_probe.Length < needed || _probeWidth != width || _probeHeight != height)
+        {
+            _probe = new byte[needed];
+            _probeWidth = width;
+            _probeHeight = height;
+            FillProbe(width, height);
+            return true;
+        }
+
+        var src = _scratchPixels;
+        var stride = width * 4;
+        var changed = 0;
+        var index = 0;
+
+        for (var y = 0; y < height; y += ProbeStep)
+        {
+            var row = y * stride;
+
+            for (var x = 0; x < width; x += ProbeStep)
+            {
+                var i = row + x * 4;
+                var delta = Math.Abs(src[i] - _probe[index])
+                    | Math.Abs(src[i + 1] - _probe[index + 1])
+                    | Math.Abs(src[i + 2] - _probe[index + 2]);
+
+                if (delta > ProbeTolerance && ++changed >= ProbeChangedSamples)
+                {
+                    FillProbe(width, height);
+                    return true;
+                }
+
+                index += 3;
+            }
+        }
+
+        return false;
+    }
+
+    private void FillProbe(int width, int height)
+    {
+        var src = _scratchPixels;
+        var stride = width * 4;
+        var index = 0;
+
+        for (var y = 0; y < height; y += ProbeStep)
+        {
+            var row = y * stride;
+
+            for (var x = 0; x < width; x += ProbeStep)
+            {
+                var i = row + x * 4;
+                _probe[index] = src[i];
+                _probe[index + 1] = src[i + 1];
+                _probe[index + 2] = src[i + 2];
+                index += 3;
+            }
+        }
+    }
+
+    /// <summary>丢弃脏检测基准：下一次抓屏一定重新上传（写测试图案、几何变化时用）。</summary>
+    internal void Invalidate()
+    {
+        _probeWidth = 0;
+        _probeHeight = 0;
+        _skippedFrames = 0;
     }
 
     private bool Fail()
@@ -194,6 +315,9 @@ internal sealed class BackdropCapture : IDisposable
 
         WritePattern(_near, _nearScale, regionWidth, regionHeight);
         WritePattern(_far, _farScale, regionWidth, regionHeight);
+
+        // 纹理内容已经不是抓屏结果了，下一帧必须重新上传，否则脏检测会把图案当成"没变"
+        Invalidate();
     }
 
     private static void WritePattern(WriteableBitmap target, int scale, int regionWidth, int regionHeight)

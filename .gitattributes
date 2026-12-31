@@ -2,5 +2,9 @@
 installer/*.iss -text
 installer/languages/*.isl -text
 
+# 批处理必须保留 CRLF：cmd 按行解析脚本，LF 换行会让整份脚本散架。
+# 另外这三个脚本里不能有中文——cmd 按 GBK 解码 UTF-8 中文字节会吞掉后面的 ASCII。
+*.cmd -text
+
 # 其余文本文件按仓库统一换行
 * text=auto
