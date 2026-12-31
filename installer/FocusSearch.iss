@@ -2,7 +2,7 @@
 ; 编译：ISCC.exe "E:\Global search\installer\FocusSearch.iss"
 
 #define MyAppName "聚焦搜索"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "2.2.0"
 #define MyAppExeName "FocusSearch.exe"
 #define MyAppIcon "E:\Global search\src\FocusSearch.App\Assets\FocusSearch.ico"
 #define SourceDir "E:\Global search\dist\app"
