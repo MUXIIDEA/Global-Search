@@ -138,6 +138,9 @@ public partial class MainWindow : Window
             }
         };
 
+        // 拖动窗口走的是嵌套消息循环，30fps 定时器会掉拍；移动后立即补一帧，折射背景才跟得上
+        LocationChanged += (_, _) => _glass?.RequestPump();
+
         InitGlass(hwnd);
     }
 
@@ -156,6 +159,7 @@ public partial class MainWindow : Window
             var solid = (Brush)FindResource("FsWindowSolidBrush");
             RootBorder.Background = solid;
             RootBorder.BorderThickness = new Thickness(1);
+            ResultsFog.Background = null;
             Background = solid;
             return;
         }
@@ -170,6 +174,10 @@ public partial class MainWindow : Window
         // 材质可用：只叠一层淡色罩，保留背后的实时模糊。
         // 玻璃的模糊是自己抓屏缩放出来的，比 DWM 弱，色罩略厚一点保可读。
         RootBorder.Background = (Brush)FindResource(glassOn ? "FsWindowGlassTintBrush" : "FsWindowTintBrush");
+
+        // 材质分三层：搜索栏是薄罩（RootBorder），结果区再压一层雾让列表文字站得住，
+        // 浮层保持实色。玻璃关闭时结果区不需要额外的雾。
+        ResultsFog.Background = glassOn ? (Brush)FindResource("FsWindowGlassFogBrush") : null;
 
         // 玻璃的边缘由顶层高光贴图负责，1px 描边会和它打架
         RootBorder.BorderThickness = glassOn ? new Thickness(0) : new Thickness(1);
@@ -190,6 +198,37 @@ public partial class MainWindow : Window
 
     /// <summary>玻璃层当前几何布局（窗口尺寸、外扩量、纹理与折射上限），自测与日志用。</summary>
     public string GlassSummary => _glass?.Describe() ?? "未启用";
+
+    /// <summary>玻璃自测断言，每行一条 PASS / FAIL / WARN / INFO。</summary>
+    public IReadOnlyList<string> GlassChecks =>
+        _glass?.Verify() ?? new List<string> { "INFO 液态玻璃未启用" };
+
+    /// <summary>自测用：导出玻璃的两层背景纹理，核对抓屏范围与降采样。</summary>
+    public void DumpGlassTextures(string directory) => _glass?.DumpTextures(directory);
+
+    /// <summary>
+    /// 自测用：停掉抓屏、往背景纹理写测试图案再渲染。
+    /// 得到的图与桌面内容无关，可以离线量模糊半径、景深与折射位移。
+    /// </summary>
+    public void RenderGlassPattern(string path, string? textureDirectory = null)
+    {
+        if (_glass is null) return;
+
+        _glass.Stop();
+        _glass.InjectTestPattern();
+
+        if (textureDirectory is not null)
+        {
+            _glass.DumpTextures(textureDirectory);
+        }
+
+        RenderToPng(path);
+
+        if (_glass.Start())
+        {
+            GlassMode = "运行中";
+        }
+    }
 
     /// <summary>
     /// 按当前配置初始化液态玻璃。失败时窗口保持 DWM 材质，不影响可用性。
@@ -231,7 +270,21 @@ public partial class MainWindow : Window
         }
 
         _glass = layer;
+        layer.Failed += OnGlassFailed;
         GlassMode = "已挂载";
+        ApplyMaterial();
+    }
+
+    /// <summary>
+    /// 玻璃运行中背景不可用（连续抓屏失败）：退回 DWM 亚克力，
+    /// 否则窗口会一直冻在最后一帧旧背景上，看着像卡死。
+    /// </summary>
+    private void OnGlassFailed(string reason)
+    {
+        _glass?.Dispose();
+        _glass = null;
+        RimLayer.Background = null;
+        GlassMode = $"已回退（{reason}）";
         ApplyMaterial();
     }
 
@@ -281,8 +334,8 @@ public partial class MainWindow : Window
         }
 
         _hiding = false;
-        RootGrid.BeginAnimation(OpacityProperty, null);
-        RootGrid.Opacity = 1;
+        ContentRoot.BeginAnimation(OpacityProperty, null);
+        ContentRoot.Opacity = 1;
 
         ResetState();
         PositionWindow();
@@ -301,18 +354,19 @@ public partial class MainWindow : Window
         if (!IsVisible || _hiding) return;
 
         SavePosition();
-        StopGlass();
 
         if (_settingsService.Current.ReduceMotion)
         {
+            StopGlass();
             Hide();
             return;
         }
 
         // 注意：不能用 Window.Opacity 做淡出——非 AllowsTransparency 窗口一旦改透明度，
         // WPF 会把它变成分层窗口，DWM 材质（亚克力）会立刻被抑制。
+        // 淡出只作用在内容容器：玻璃层保持满强度到最后一帧，材质不会中途跳变。
         _hiding = true;
-        var fade = new DoubleAnimation(RootGrid.Opacity, 0, TimeSpan.FromMilliseconds(90))
+        var fade = new DoubleAnimation(ContentRoot.Opacity, 0, TimeSpan.FromMilliseconds(90))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
@@ -320,18 +374,20 @@ public partial class MainWindow : Window
         {
             if (!_hiding) return; // 期间已经被重新呼出，放弃这次隐藏
             _hiding = false;
+            // 淡出结束后再停玻璃：先停的话，最后 90ms 材质会从玻璃跳回亚克力
+            StopGlass();
             Hide();
-            RootGrid.Opacity = 1;
+            ContentRoot.Opacity = 1;
         };
-        RootGrid.BeginAnimation(OpacityProperty, fade);
+        ContentRoot.BeginAnimation(OpacityProperty, fade);
     }
 
     /// <summary>取消尚未完成的隐藏动画，把窗口恢复成完全可见。</summary>
     private void CancelPendingHide()
     {
         _hiding = false;
-        RootGrid.BeginAnimation(OpacityProperty, null);
-        RootGrid.Opacity = 1;
+        ContentRoot.BeginAnimation(OpacityProperty, null);
+        ContentRoot.Opacity = 1;
     }
 
     /// <summary>热键：显示或隐藏。</summary>
@@ -347,6 +403,15 @@ public partial class MainWindow : Window
     {
         var helper = new System.Windows.Interop.WindowInteropHelper(this);
         helper.EnsureHandle();
+    }
+
+    /// <summary>自测用：直接把窗口设成指定尺寸（跳过动画），用于渲染固定尺寸的玻璃样张。</summary>
+    public void SetSizeForTest(double width, double height)
+    {
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        Width = width;
+        Height = height;
     }
 
     /// <summary>自测用：直接设置查询文本并触发检索。</summary>
@@ -454,23 +519,23 @@ public partial class MainWindow : Window
     {
         if (_settingsService.Current.ReduceMotion)
         {
-            RootGrid.Opacity = 1;
+            ContentRoot.Opacity = 1;
             WindowScale.ScaleX = 1;
             WindowScale.ScaleY = 1;
             return;
         }
 
         // 120ms 淡入 + 98% 到 100% 缩放，缓出。
-        // 淡入作用在内容层而不是窗口本身：改 Window.Opacity 会让窗口变成分层窗口，
-        // 分层窗口上 DWM 不再合成亚克力。
-        RootGrid.Opacity = 0;
+        // 淡入与缩放都作用在内容容器上：改 Window.Opacity 会让窗口变成分层窗口，
+        // 分层窗口上 DWM 不再合成亚克力；缩放玻璃层则会让折射背景和真实屏幕错位。
+        ContentRoot.Opacity = 0;
         WindowScale.ScaleX = 0.98;
         WindowScale.ScaleY = 0.98;
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         var duration = TimeSpan.FromMilliseconds(120);
 
-        RootGrid.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
+        ContentRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, duration) { EasingFunction = ease });
         WindowScale.BeginAnimation(ScaleTransform.ScaleXProperty,
             new DoubleAnimation(0.98, 1, duration) { EasingFunction = ease });
         WindowScale.BeginAnimation(ScaleTransform.ScaleYProperty,

@@ -130,12 +130,38 @@ public static class SelfTest
                 report.AppendLine($"[液态玻璃] 布局={host.Window.GlassSummary}");
 
                 // 屏幕抓图会先把玻璃停掉（否则窗口被排除在抓屏之外），所以再离屏渲染一张带玻璃的：
-                // RenderTargetBitmap 画的是 WPF 视觉树，着色器与顶层高光都在里面，可离线核对折射与边缘
+                // RenderTargetBitmap 画的是 WPF 视觉树，着色器与顶层高光都在里面，可离线核对折射与边缘。
+                // 尺寸用钩子固定成展开态：查询能不能命中设置项不稳定，样张的尺寸必须确定。
                 host.Window.SetQueryForTest("蓝牙");
-                await Task.Delay(1200);
+                await WaitForAsync(() => host.Window.Height > 200, TimeSpan.FromSeconds(2));
+                host.Window.SetSizeForTest(740, 420);
+                await Task.Delay(700);
                 report.AppendLine($"[液态玻璃] 展开态布局={host.Window.GlassSummary}");
                 host.Window.RenderToPng(Path.Combine(outputDir, "window-glass.png"));
-                report.AppendLine("玻璃渲染：window-glass.png（含折射与顶层边缘高光）");
+
+                // 测试图案与桌面内容无关：网格能量模糊半径与景深，色带能看折射位移
+                host.Window.RenderGlassPattern(
+                    Path.Combine(outputDir, "window-glass-pattern.png"),
+                    Path.Combine(outputDir, "pattern"));
+                report.AppendLine("测试图案：window-glass-pattern.png（48px 网格 + 斜向色带），纹理在 pattern/");
+
+                // 空态条只有 52 高，透镜与景深在矮窗口上最容易走形，单独渲染一张
+                host.Window.SetQueryForTest(string.Empty);
+                host.Window.SetSizeForTest(680, 52);
+                await Task.Delay(700);
+                host.Window.RenderToPng(Path.Combine(outputDir, "window-glass-empty.png"));
+
+                report.AppendLine("玻璃渲染：window-glass.png、window-glass-empty.png（含折射、景深与顶层边缘高光）");
+
+                // 背景纹理也导一份：窗口里看到的折射背景不对时，先看抓屏与降采样对不对
+                host.Window.DumpGlassTextures(outputDir);
+                report.AppendLine("背景纹理：backdrop-near.png、backdrop-far.png");
+
+                report.AppendLine("[液态玻璃] 断言：");
+                foreach (var line in host.Window.GlassChecks)
+                {
+                    report.AppendLine($"   {line}");
+                }
             }
             catch (Exception ex)
             {
@@ -150,5 +176,16 @@ public static class SelfTest
         try { host.Window.HideWindow(); } catch (Exception) { /* 忽略 */ }
 
         File.WriteAllText(Path.Combine(outputDir, "selftest.txt"), report.ToString(), Encoding.UTF8);
+    }
+
+    /// <summary>轮询等待条件成立，超时也不抛——自测要的是"尽量拍到"，不是硬失败。</summary>
+    private static async Task WaitForAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < timeout)
+        {
+            if (condition()) return;
+            await Task.Delay(100);
+        }
     }
 }

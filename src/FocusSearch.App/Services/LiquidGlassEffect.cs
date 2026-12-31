@@ -42,8 +42,17 @@ internal sealed record LiquidGlassParameters
     /// <summary>折射内容的亮度补偿。</summary>
     internal double Brightness { get; init; } = 1.04;
 
-    /// <summary>背景纹理的抽头半径（纹素），用来抹平降采样后的网格感。</summary>
-    internal double BlurTexels { get; init; } = 1.2;
+    /// <summary>
+    /// 远景模糊半径（DIP）。模糊按物理像素定义、与窗口尺寸解耦：
+    /// 抓屏缩小倍数与着色器抽头间距都由它推出来，窗口从 52 高长到 420 高时模糊强度不变。
+    /// </summary>
+    internal double BlurRadiusDip { get; init; } = 28;
+
+    /// <summary>
+    /// 景深：中心区域混入远景（更糊那层）的比例。
+    /// 0 表示中心完全用近景，1 表示关闭景深、整块一样糊。
+    /// </summary>
+    internal double DepthBias { get; init; } = 0.45;
 
     /// <summary>深色主题下的镜面线强度。</summary>
     internal double HighlightDark { get; init; } = 0.7;
@@ -57,15 +66,12 @@ internal sealed record LiquidGlassParameters
     /// <summary>浅色主题下的背光暗边强度。</summary>
     internal double ShadowLight { get; init; } = 0.12;
 
-    /// <summary>背景抓取的缩小倍数。越大越糊，也越省。</summary>
-    internal int CaptureScale { get; init; } = 8;
-
     /// <summary>抓屏区域相对窗口的外扩量：折射要采到窗外的内容，否则边缘只能钳位拉丝。</summary>
     internal int PaddingDip { get; init; } = 48;
 }
 
 /// <summary>
-/// 一次抓屏的几何布局：窗口尺寸、四周外扩量、背景纹理尺寸与两个轴的换算系数。
+/// 一次抓屏的几何布局：窗口尺寸、四周外扩量、两层背景纹理的尺寸与换算系数。
 /// 尺寸或外扩量一变，着色器就要按新的常量重新编译。
 /// </summary>
 internal readonly record struct GlassLayout(
@@ -75,50 +81,70 @@ internal readonly record struct GlassLayout(
     int PadTop,
     int PadRight,
     int PadBottom,
-    int TexWidth,
-    int TexHeight,
-    double InvScaleX,
-    double InvScaleY,
+    int NearTexWidth,
+    int NearTexHeight,
+    int FarTexWidth,
+    int FarTexHeight,
+    double NearScaleX,
+    double NearScaleY,
+    double FarScaleX,
+    double FarScaleY,
     double MaxU,
-    double MaxV)
+    double MaxV,
+    double FarTap)
 {
     /// <summary>是否与另一份布局在几何上一致（决定要不要重新编译着色器）。</summary>
     internal bool Matches(in GlassLayout other) =>
         Width == other.Width && Height == other.Height &&
         PadLeft == other.PadLeft && PadTop == other.PadTop &&
         PadRight == other.PadRight && PadBottom == other.PadBottom &&
-        TexWidth == other.TexWidth && TexHeight == other.TexHeight;
+        NearTexWidth == other.NearTexWidth && NearTexHeight == other.NearTexHeight &&
+        FarTexWidth == other.FarTexWidth && FarTexHeight == other.FarTexHeight;
 }
 
 /// <summary>
 /// 液态玻璃着色器效果。
 ///
-/// 只做一件事：按位移向量场折射窗口背后的画面，叠色散与轻微的色彩补偿。
+/// 做三件事：按位移向量场折射窗口背后的画面；按位移长度在近景（略清晰）与
+/// 远景（更糊）两层背景之间混合，做出景深；叠色散与轻微的色彩补偿。
+///
 /// 边缘高光不在这里——它独立成顶层贴图（<see cref="RimMap"/>），
 /// 否则会被内容层上方的色罩压掉。
 ///
-/// 两个采样器都走显式注册：WPF 的隐式输入在探测中返回全透明，不可用。
+/// 三个采样器都走显式注册：WPF 的隐式输入在探测中返回全透明，不可用。
+/// 抽头数是按 ps_2_0 的指令上限卡的（实测 11 次采样可编译），加抽头前先跑一遍自测。
 /// </summary>
 internal sealed class LiquidGlassEffect : ShaderEffect
 {
-    public static readonly DependencyProperty BackdropProperty =
-        ShaderEffect.RegisterPixelShaderSamplerProperty("Backdrop", typeof(LiquidGlassEffect), 0);
+    public static readonly DependencyProperty FarProperty =
+        ShaderEffect.RegisterPixelShaderSamplerProperty("Far", typeof(LiquidGlassEffect), 0);
+
+    public static readonly DependencyProperty NearProperty =
+        ShaderEffect.RegisterPixelShaderSamplerProperty("Near", typeof(LiquidGlassEffect), 1);
 
     public static readonly DependencyProperty DisplacementProperty =
-        ShaderEffect.RegisterPixelShaderSamplerProperty("Displacement", typeof(LiquidGlassEffect), 1);
+        ShaderEffect.RegisterPixelShaderSamplerProperty("Displacement", typeof(LiquidGlassEffect), 2);
 
     private LiquidGlassEffect(PixelShader shader)
     {
         PixelShader = shader;
-        UpdateShaderValue(BackdropProperty);
+        UpdateShaderValue(FarProperty);
+        UpdateShaderValue(NearProperty);
         UpdateShaderValue(DisplacementProperty);
     }
 
-    /// <summary>背景纹理：抓屏得到的窗口背后画面（含四周外扩）。</summary>
-    internal Brush? Backdrop
+    /// <summary>远景纹理：模糊得更狠的一层，边缘与斜面用。</summary>
+    internal Brush? Far
     {
-        get => (Brush?)GetValue(BackdropProperty);
-        set => SetValue(BackdropProperty, value);
+        get => (Brush?)GetValue(FarProperty);
+        set => SetValue(FarProperty, value);
+    }
+
+    /// <summary>近景纹理：只轻微模糊的一层，中心区域用。</summary>
+    internal Brush? Near
+    {
+        get => (Brush?)GetValue(NearProperty);
+        set => SetValue(NearProperty, value);
     }
 
     /// <summary>位移向量场贴图。</summary>
@@ -159,53 +185,65 @@ internal sealed class LiquidGlassEffect : ShaderEffect
     /// 生成 HLSL 源码。参数与布局内联成字面量——WPF 的 ShaderEffect 不提供设置常量缓冲区的入口，
     /// 窗口尺寸或外扩量变化时重新编译（实测 1~5ms）。
     /// 位移贴图已在生成阶段按宽高比校正成 UV 偏移，所以着色器不需要为它再除一次边长。
+    /// 源码里的注释只用 ASCII：编译器按 ASCII 读源码，非 ASCII 字符会被替换成问号。
     /// </summary>
     private static string BuildHlsl(LiquidGlassParameters p, in GlassLayout l)
     {
         static string F(double v) => v.ToString("0.#####", CultureInfo.InvariantCulture);
 
-        // 像素 → 纹理 UV 的换算系数（纹理是抓屏区域按 InvScale 缩小后的结果）
-        var texScaleX = l.InvScaleX / Math.Max(1, l.TexWidth);
-        var texScaleY = l.InvScaleY / Math.Max(1, l.TexHeight);
+        // 像素 → 纹理 UV 的换算系数（纹理是抓屏区域缩小后的结果）
+        var farScaleX = l.FarScaleX / Math.Max(1, l.FarTexWidth);
+        var farScaleY = l.FarScaleY / Math.Max(1, l.FarTexHeight);
+        var nearScaleX = l.NearScaleX / Math.Max(1, l.NearTexWidth);
+        var nearScaleY = l.NearScaleY / Math.Max(1, l.NearTexHeight);
         var dispR = 1.0 + p.Dispersion;
         var dispB = 1.0 - p.Dispersion;
-        var blurX = p.BlurTexels / Math.Max(1, l.TexWidth);
-        var blurY = p.BlurTexels / Math.Max(1, l.TexHeight);
+        // 远景抽头间距：单位是纹素，换算成 UV 要除以纹理边长
+        var farTapX = l.FarTap / Math.Max(1, l.FarTexWidth);
+        var farTapY = l.FarTap / Math.Max(1, l.FarTexHeight);
 
         return $@"
-sampler2D backdrop : register(S0);   // 窗口背后的画面（含四周外扩）
-sampler2D dispMap  : register(S1);   // 位移向量场：R=U 偏移，G=V 偏移，B=位移长度
-
-// 三抽头：抹平降采样纹理被双线性放大后的网格感
-float3 tap3(float2 uv, float2 d)
-{{
-    return (tex2D(backdrop, uv).rgb + tex2D(backdrop, uv + d).rgb + tex2D(backdrop, uv - d).rgb) * 0.33333;
-}}
+sampler2D farTex  : register(S0);   // far backdrop: heavier blur, used near the bevel
+sampler2D nearTex : register(S1);   // near backdrop: light blur, used in the flat centre
+sampler2D dispMap : register(S2);   // displacement field: R=U offset, G=V offset, B=displacement length
 
 float4 main(float2 uv : TEXCOORD) : COLOR
 {{
     float4 disp = tex2D(dispMap, uv);
 
-    // 两个轴各自归一化：短边方向的偏移量远大于长边，共用上限会被截断
+    // two axes are normalised separately: the short side needs a much larger UV offset
     float2 offsetUV = float2((disp.x * 2.0 - 1.0) * {F(l.MaxU)}, (disp.y * 2.0 - 1.0) * {F(l.MaxV)});
 
     float2 win = float2({F(l.Width)}, {F(l.Height)});
-    float2 texScale = float2({F(texScaleX)}, {F(texScaleY)});
+    // element UV -> pixel coordinates inside the captured region (window + padding)
+    float2 pixel = uv * win + float2({F(l.PadLeft)}, {F(l.PadTop)});
 
-    // 元素 UV → 抓屏纹理 UV：抓屏区域 = 窗口 + 四周 padding
-    float2 baseUV = (uv * win + float2({F(l.PadLeft)}, {F(l.PadTop)})) * texScale;
-    float2 offTex = offsetUV * win * texScale;
+    float2 farScale = float2({F(farScaleX)}, {F(farScaleY)});
+    float2 nearScale = float2({F(nearScaleX)}, {F(nearScaleY)});
+    float2 farBase = pixel * farScale;
+    float2 farOff = offsetUV * win * farScale;
+    float2 nearBase = pixel * nearScale;
+    float2 nearOff = offsetUV * win * nearScale;
 
-    float2 d = float2({F(blurX)}, {F(blurY)});
+    // three taps per channel, same tap set for R, G and B: a single-tap R/B against a blurred G
+    // shows up as magenta fringes on thin bright features
+    float2 fc = saturate(farBase + farOff);
+    float2 rc = saturate(farBase + farOff * {F(dispR)});
+    float2 bc = saturate(farBase + farOff * {F(dispB)});
+    float2 fd = float2({F(farTapX)}, {F(farTapY)});
 
-    // 色散以主偏移为中心对称展开；抓屏区域带外扩，正常不会越界
-    float3 g = tap3(saturate(baseUV + offTex), d);
-    float3 r = tap3(saturate(baseUV + offTex * {F(dispR)}), d);
-    float3 b = tap3(saturate(baseUV + offTex * {F(dispB)}), d);
+    float3 far = (tex2D(farTex, fc).rgb + tex2D(farTex, saturate(fc + fd)).rgb + tex2D(farTex, saturate(fc - fd)).rgb) * 0.33333;
+    float r = (tex2D(farTex, rc).r + tex2D(farTex, saturate(rc + fd)).r + tex2D(farTex, saturate(rc - fd)).r) * 0.33333;
+    float b = (tex2D(farTex, bc).b + tex2D(farTex, saturate(bc + fd)).b + tex2D(farTex, saturate(bc - fd)).b) * 0.33333;
 
-    float3 color = float3(r.r, g.g, b.b);
+    float3 near = tex2D(nearTex, saturate(nearBase + nearOff)).rgb;
 
-    // 饱和度与亮度补偿：折射内容被色罩压过一层，不补会发灰
+    // depth of field: the flat centre keeps some of the near layer, the bevel goes fully far
+    float depth = disp.b;
+    float mixFar = saturate({F(p.DepthBias)} + depth * (1.0 - {F(p.DepthBias)}));
+    float3 color = float3(lerp(near.r, r, mixFar), lerp(near.g, far.g, mixFar), lerp(near.b, b, mixFar));
+
+    // saturation and brightness compensation: the tint layer above washes the refraction out
     float luma = dot(color, float3(0.299, 0.587, 0.114));
     color = saturate(lerp(float3(luma, luma, luma), color, {F(p.Saturation)}) * {F(p.Brightness)});
 

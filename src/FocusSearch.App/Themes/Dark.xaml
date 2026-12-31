@@ -14,6 +14,8 @@
   <!-- 液态玻璃生效时的色罩：玻璃的模糊是自己抓屏缩放出来的，比 DWM 弱，
        但通透感全靠这层罩不压死折射与高光，所以只留两成多 -->
   <Color x:Key="FsWindowGlassTintColor">#3D1E1F22</Color>
+  <!-- 结果区的雾层：材质分三层里的第二层，比搜索栏更实一档，列表文字要压得住背景 -->
+  <Color x:Key="FsWindowGlassFogColor">#5E1E1F22</Color>
 
   <SolidColorBrush x:Key="FsTextPrimaryBrush" Color="{StaticResource FsTextPrimaryColor}" />
   <SolidColorBrush x:Key="FsTextSecondaryBrush" Color="{StaticResource FsTextSecondaryColor}" />
@@ -24,5 +26,6 @@
   <SolidColorBrush x:Key="FsHoverRowBrush" Color="{StaticResource FsHoverRowColor}" />
   <SolidColorBrush x:Key="FsWindowTintBrush" Color="{StaticResource FsWindowTintColor}" />
   <SolidColorBrush x:Key="FsWindowGlassTintBrush" Color="{StaticResource FsWindowGlassTintColor}" />
+  <SolidColorBrush x:Key="FsWindowGlassFogBrush" Color="{StaticResource FsWindowGlassFogColor}" />
 
 </ResourceDictionary>

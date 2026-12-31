@@ -14,6 +14,8 @@
   <!-- 液态玻璃生效时的色罩：浅色下白罩太厚会变成一块白板，折射与高光都被吃掉，
        只留三成多，可读性交给着色器里的对比度补偿 -->
   <Color x:Key="FsWindowGlassTintColor">#5CF5F6F8</Color>
+  <!-- 结果区的雾层：材质分三层里的第二层，比搜索栏更实一档，列表文字要压得住背景 -->
+  <Color x:Key="FsWindowGlassFogColor">#8CF5F6F8</Color>
 
   <SolidColorBrush x:Key="FsTextPrimaryBrush" Color="{StaticResource FsTextPrimaryColor}" />
   <SolidColorBrush x:Key="FsTextSecondaryBrush" Color="{StaticResource FsTextSecondaryColor}" />
@@ -24,5 +26,6 @@
   <SolidColorBrush x:Key="FsHoverRowBrush" Color="{StaticResource FsHoverRowColor}" />
   <SolidColorBrush x:Key="FsWindowTintBrush" Color="{StaticResource FsWindowTintColor}" />
   <SolidColorBrush x:Key="FsWindowGlassTintBrush" Color="{StaticResource FsWindowGlassTintColor}" />
+  <SolidColorBrush x:Key="FsWindowGlassFogBrush" Color="{StaticResource FsWindowGlassFogColor}" />
 
 </ResourceDictionary>
